@@ -165,6 +165,35 @@ describe('humble', () => {
     expect(r.items.map((i) => i.title)).toEqual(['Picked']);
     expect(r.complete).toBe(true);
   });
+  it('reads missing values and references through page elements, and reports lists it cannot read', async () => {
+    const list = ['a', 'b', 'c'].map((id) => ({ id, title: id.toUpperCase() }));
+    const entry = (title: string, downloads: unknown) => ({ type: 'download_drm_free', id: title, title, downloads });
+    const { http } = site(list, {
+      '/home/library/a': { userLibraryItem: { entitlements: { downloads: [entry('No Content', '$undefined'), file('Game', 'windows')], keys: [{ title: 'Unrevealed', redemptionData: { keyFormatted: '$undefined' } }] } } },
+      '/home/library/b': `3:["$","div",null,{"files":[{"platform":"ebook"}]}]\n4:${JSON.stringify({ userLibraryItem: { entitlements: { downloads: [entry('Book', '$3:props:files')], keys: '$undefined' } } })}\n`,
+      '/home/library/c': { userLibraryItem: { entitlements: { downloads: [entry('Lost', '$9:x')], keys: [] } } },
+    });
+    const r = await humble.fetchLibrary({ cookie: 'ory_session_x=1', includeRevealed: false }, context(http).ctx);
+    expect(r.items.map((i) => [i.title, i.kind ?? 'owned', i.category]).sort()).toEqual([['Book', 'owned', 'book'], ['Game', 'owned', undefined], ['Unrevealed', 'key', undefined]]);
+    expect(r.warnings).toEqual(['Could not read 1 of 3 bundles. Reason: its list of files has an unknown form ($9:x). Bundles: C']);
+  });
+  it('says why bundles could not be read, grouped by reason, without page content', async () => {
+    const list = ['ok', 'gone', 'err', 'bare'].map((id) => ({ id, title: id.toUpperCase() }));
+    const { http } = site(list, {
+      '/home/library/ok': { userLibraryItem: { title: 'OK', entitlements: { downloads: [file('Game', 'windows')], keys: [] } } },
+      '/home/library/err': '4:E{"digest":"12345"}\n',
+      '/home/library/bare': '4:{"userLibraryItem":null,"note":"SECRET"}\n',
+    });
+    const r = await humble.fetchLibrary({ cookie: 'ory_session_x=1', includeRevealed: false }, context(http).ctx);
+    expect(r.items.map((i) => i.title)).toEqual(['Game']);
+    expect(r.complete).toBe(false);
+    const text = r.warnings!.join('\n');
+    expect(r.warnings).toHaveLength(3);
+    expect(text).toMatch(/HTTP 404\. Bundles: GONE/);
+    expect(text).toMatch(/reported an error \(12345\)\. Bundles: ERR/);
+    expect(text).toMatch(/an empty library item \(1 KB\)\. Bundles: BARE/);
+    expect(text).not.toContain('SECRET');
+  });
   it('reads the guest page as an expired login', async () => {
     const guest = (status: number, body = '{}') => fakeHttp(({ url }) => url.hostname.startsWith('auth.') ? { status, body } : { body: '0:{"guest":true}\n' }).http;
     const connect = (http: any) => humble.authorize({ cookie: 'ory_session_x=1' }, http);

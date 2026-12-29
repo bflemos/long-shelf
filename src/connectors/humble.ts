@@ -25,6 +25,7 @@ export function flightFromHtml(html: string): string {
 /**
  * Rows are "<id>:<json>\n", or "<id>:T<hex byte length>,<text>" with no newline after it.
  * A value used twice is sent once; the other place says "$1f" (that row) or "$1f:a:0" (a path in it).
+ * A missing value is the text "$undefined". A reference that leads nowhere stays as text.
  */
 export function parseFlight(payload: string): unknown[] {
   const buf = Buffer.from(payload, 'utf8');
@@ -50,12 +51,16 @@ export function parseFlight(payload: string): unknown[] {
   }
   // References are replaced in place, so a row that points at itself stays finite.
   const target = (v: unknown, hops = 0): unknown => {
+    if (v === '$undefined') return undefined;
     const ref = typeof v === 'string' ? /^\$@?([0-9a-f]+)((?::[^:]+)*)$/.exec(v) : null;
     if (!ref || !raw.has(ref[1]!) || hops > 20) return v;
     let t = raw.get(ref[1]!);
     for (const key of ref[2]!.split(':').filter(Boolean)) {
       t = target(t, hops + 1);
-      t = t && typeof t === 'object' ? (t as any)[key] : undefined;
+      // A React element is sent as ["$", type, key, props], but paths name its parts.
+      const at = Array.isArray(t) && t[0] === '$' ? ({ type: '1', key: '2', props: '3' }[key] ?? key) : key;
+      if (!t || typeof t !== 'object' || !Object.hasOwn(t, at)) return v;
+      t = (t as any)[at];
     }
     return target(t, hops + 1);
   };
@@ -105,7 +110,8 @@ async function explain(http: Http, cookie: string): Promise<Error> {
   return new UpstreamError(`Humble did not show your library, and its login check returned HTTP ${r.status}. Try again later.`);
 }
 
-async function page(http: Http, path: string, cookie: string, rsc: boolean) {
+/** The page's flight payload, as text. */
+async function page(http: Http, path: string, cookie: string, rsc: boolean): Promise<string> {
   const get = (url: string) => http.text(url, {
     redirect: 'manual',
     headers: { cookie, 'user-agent': UA, ...(rsc ? { rsc: '1', accept: 'text/x-component' } : { accept: 'text/html' }) },
@@ -120,13 +126,23 @@ async function page(http: Http, path: string, cookie: string, rsc: boolean) {
   }
   if (r.status === 401 || r.status === 403 || (r.status >= 300 && r.status < 400)) throw await explain(http, cookie);
   if (r.status !== 200) throw new UpstreamError(`Humble returned HTTP ${r.status}.`);
-  return parseFlight(rsc ? r.body : flightFromHtml(r.body));
+  return rsc ? r.body : flightFromHtml(r.body);
+}
+
+/** Why a page had no bundle in it. Describes its shape only, never its content, because pages carry keys. */
+function describeEmpty(payload: string): string {
+  if (!payload) return 'the page had no data';
+  const error = /(?:^|\n)[0-9a-f]+:E\{(?:"digest":"([\w;.-]{1,60}))?/.exec(payload);
+  if (error) return `Humble's page reported an error${error[1] ? ` (${error[1]})` : ''}`;
+  const value = /"userLibraryItem":(.)/.exec(payload)?.[1];
+  const found = !value ? 'no library item' : value === '{' ? 'a library item that could not be read' : value === '"' ? 'a library item stored elsewhere' : 'an empty library item';
+  return `the page had ${found} (${Math.ceil(payload.length / 1024)} KB)`;
 }
 
 interface Purchase { id: string; title: string; path: string }
 
 async function purchases(http: Http, cookie: string): Promise<Purchase[]> {
-  const list = findKey(await page(http, '', cookie, true), 'bundleItems', Array.isArray);
+  const list = findKey(parseFlight(await page(http, '', cookie, true)), 'bundleItems', Array.isArray);
   // With a dead session Humble answers 200 with a guest page that has no bundle list.
   if (!list) throw await explain(http, cookie);
   return list.filter((b: any) => b?.id).map((b: any) => {
@@ -168,21 +184,30 @@ export function bundleTopic(title: string): 'software' | 'book' | undefined {
 /** Humble says "ebook" or "windows" per file. Newer pages put it at the end of the key: "somebook_ebook". */
 const fileType = (f: any) => String(f?.platform ?? f?.key ?? '').toLowerCase().split('_').at(-1)!;
 
+/** A list, or nothing. Any other form is reported, so entries never go missing silently. */
+function listOf(v: unknown, what: string): any[] {
+  if (v == null) return [];
+  if (Array.isArray(v)) return v;
+  const shape = typeof v === 'string' && /^\$[\w@:.-]{1,80}$/.test(v) ? v : typeof v;
+  throw new UpstreamError(`its list of ${what} has an unknown form (${shape})`);
+}
+
 export function itemsFromBundle(bundle: any, purchase: Purchase, includeRevealed: boolean): LibraryItem[] {
   const topic = bundleTopic(purchase.title || String(bundle?.title ?? ''));
   const items: LibraryItem[] = [];
   const acquiredAt = date(bundle?.choiceDate) ?? date(bundle?.releaseDate);
   const storeUrl = BASE + purchase.path;
-  for (const d of bundle?.entitlements?.downloads ?? []) {
+  for (const d of listOf(bundle?.entitlements?.downloads, 'downloads')) {
     // Almost every purchase has a "No Content" entry without files.
-    if (d?.type !== 'download_drm_free' || !d.title || !d.downloads?.length) continue;
-    const files: string[] = d.downloads.map(fileType);
+    if (d?.type !== 'download_drm_free' || !d.title) continue;
+    const files = listOf(d.downloads, 'files').map(fileType);
+    if (!files.length) continue;
     // Files decide first: soundtracks come with games, and books with software.
     const category: Category | undefined = files.some((f) => APP_FILES.includes(f)) ? (topic && 'software')
       : files.includes('ebook') ? 'book' : files.includes('audio') ? 'audio' : files.some((f) => f === 'video' || f === 'comedy') ? 'video' : topic ?? 'other';
     items.push({ externalId: `dl:${d.id ?? normalizeTitle(d.title)}`, title: d.title, category, acquiredAt, storeUrl });
   }
-  for (const k of bundle?.entitlements?.keys ?? []) {
+  for (const k of listOf(bundle?.entitlements?.keys, 'keys')) {
     if (!k?.title) continue;
     const title = stripKeySuffix(k.title);
     // Only whether a key was revealed is read. The key itself is never kept.
@@ -223,23 +248,26 @@ export const humble: Connector = {
     progress('Reading library', 0, null);
     const list = await purchases(http, cookie);
     let done = 0;
-    const failed: string[] = [];
+    const failed = new Map<string, string[]>();
     const byId = new Map<string, LibraryItem>();
     await pool(list, 3, async (b) => {
       try {
-        const item = readPurchase(await page(http, b.path, cookie, false));
-        if (!item) throw new UpstreamError('no bundle data');
+        const payload = await page(http, b.path, cookie, false);
+        const item = readPurchase(parseFlight(payload));
+        if (!item) throw new UpstreamError(describeEmpty(payload));
         for (const x of itemsFromBundle(item, b, includeRevealed)) if (!byId.has(x.externalId)) byId.set(x.externalId, x);
       } catch (e) {
         if (e instanceof AuthError || e instanceof CancelledError) throw e;
-        failed.push(b.title || b.id);
+        const reason = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '');
+        failed.set(reason, [...(failed.get(reason) ?? []), b.title || b.id]);
       }
       progress('Reading bundles', ++done, list.length);
     });
-    if (list.length && failed.length === list.length) throw new UpstreamError('Humble changed its library pages. This connector needs an update.');
+    const count = [...failed.values()].flat().length;
+    if (list.length && count === list.length) throw new UpstreamError(`Could not read any bundle. Reason: ${[...failed.keys()].slice(0, 3).join('; ')}.`);
     return {
-      items: [...byId.values()], complete: failed.length === 0,
-      warnings: failed.length ? [`Could not read ${failed.length} of ${list.length} bundles: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? '…' : ''}`] : [],
+      items: [...byId.values()], complete: count === 0,
+      warnings: [...failed].map(([reason, titles]) => `Could not read ${titles.length} of ${list.length} bundles. Reason: ${reason}. Bundles: ${titles.slice(0, 5).join(', ')}${titles.length > 5 ? '…' : ''}`),
     };
   },
 };
