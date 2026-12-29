@@ -58,12 +58,16 @@ Studied: Playnite's manual and the source of its library plugins; the source of 
 14. **Humble's own type filter is not used.** It would be exact, but Cloudflare blocks that request for apps, and this app does not work around blocks.
 15. **Covers for books, audio and video come from Apple's public catalog**, then Open Library or Steam. Amazon needs an approved affiliate account, and Google Books refused requests without a key. A cover is used only when the titles agree, because a wrong cover is worse than none.
 16. The name "Longshelf" is a placeholder. Its availability was not checked.
+17. **Source-available, not open source.** The PolyForm Noncommercial license keeps the option to sell commercial licenses. Outside code is not accepted, because it would arrive under the same noncommercial terms.
+18. **The Windows install is a background app for one user, not a Windows service.** A service needs administrator rights and usually runs as another account, away from the user's data. The cost: it starts at sign-in, not at boot.
+19. **A named pipe (a socket file on Mac and Linux) replaces the lock file.** The system frees it when the process ends, so a power cut cannot block the next start. Shortcuts and the installer use it to find and stop the app.
+20. **The installer checks the download against a checksum from the same release.** That catches damage, not a hijacked GitHub account. Signing with a key kept off GitHub would, and should come before automatic updates.
 
 ## Second opinion
 
 A separate reviewer, which had not seen the design discussion, tested the first draft and returned 20 findings. All but two are fixed, with tests for the server ones. Open:
 
-- **Folder permissions (partly):** the `data` folder takes the permissions of wherever you put the app. The README says so; the app does not check.
+- **Folder permissions (partly):** the data folder is now inside the user's own profile by default. The app does not check a folder chosen with `DATA_DIR`.
 - **Panel focus on narrow windows (partly):** focus returns to the game on closing, but Tab can still reach the page behind the open panel.
 
 Its product notes also stand: covers, years and wrong Steam matches cannot be corrected by hand yet.
