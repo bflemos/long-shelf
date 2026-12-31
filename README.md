@@ -1,210 +1,106 @@
-# Longshelf
+<p align="center"><img src="public/icon.svg" width="112" alt="Longshelf logo"></p>
 
-Every game you own, from every store, on one shelf. Longshelf lists your games, books, software, audio and video from Steam, Epic, GOG, Humble and itch.io in one place.
+<h1 align="center">Longshelf</h1>
 
-- **Read-only.** It never buys, installs, launches or changes anything on a store.
-- **Private.** It runs on your own computer, and your library and logins stay there. There is no Longshelf account and no tracking. To find covers and tags, it looks up titles online.
-- **Free for noncommercial use.** See [License](#license).
+<p align="center"><b>Every game you own, from every store, on one shelf.</b></p>
 
-**On this page:** [Install](#install-on-windows) · [First steps](#first-steps) · [Everyday use](#everyday-use) · [Start, stop, update, remove](#start-stop-update-and-remove) · [Platforms](#platforms) · [Your data](#your-data) · [Problems](#if-something-goes-wrong) · [For developers](#run-from-source)
+Bought a game on Epic that you already had on Steam? Forgot what was in that Humble bundle? Longshelf brings your games, books, software, audio and video from **Steam, Epic, GOG, Humble and itch.io** together in one place, where you can search, sort and tag them.
 
-## Install on Windows
+- **It only looks.** Longshelf never buys, installs or changes anything in your stores.
+- **It stays with you.** Your library and logins are kept on your own computer. There is no account to create and no tracking.
+- **It is free** for personal and other noncommercial use.
 
-You need 64-bit Windows 10 (version 1803 or newer) or Windows 11. You do not need administrator rights or any other program.
+## Install
+
+For Windows 10 and 11 (64-bit). It takes about a minute, and you do not need to be an administrator.
 
 1. Open the Start menu, type **PowerShell** and open it.
-2. Paste this line and press Enter:
+2. Copy this line, paste it there and press Enter:
 
    ```powershell
    irm https://github.com/bflemos/long-shelf/releases/latest/download/install.ps1 | iex
    ```
 
-3. Answer the questions. Pressing Enter accepts the suggested answer.
-4. Longshelf opens in your browser, at http://localhost:4173.
+3. Answer a few questions, such as the language and whether you want shortcuts. Not sure? Press Enter to accept the suggestion.
 
-The line downloads the [installer script](installer/install.ps1) from this repository and runs it. To read it first, open the link, or save the file from the [latest release](https://github.com/bflemos/long-shelf/releases/latest) and run it yourself:
+Longshelf then opens in your browser. It speaks English, Brazilian Portuguese and Spanish.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
-```
+<details>
+<summary>What does that line do?</summary>
 
-The installer asks for:
+It downloads the [Longshelf installer](installer/install.ps1) from this page and runs it. The installer adds Longshelf to your user folder and creates the shortcuts you choose. Only run lines like this from places you trust. You can open the link above to read the installer first.
 
-- **The language:** English, Brazilian Portuguese or Spanish.
-- **Starting with Windows:** whether Longshelf starts in the background when you sign in.
-- **Shortcuts:** in the Start menu and on the desktop.
-- **Another port,** only if a different program already uses 4173. It suggests a free one and remembers your choice.
+</details>
 
-On Mac and Linux there is no installer yet. You can [run it from source](#run-from-source).
+There is no installer for Mac or Linux yet. If you are used to a terminal, you can [run it from the source code](docs/development.md).
 
-## First steps
+## Add your games
 
-1. Click **Connect a platform** and choose a store. To look around first, click **Look around with demo games**: they go away when you connect a store.
-2. Connect the store:
+Click **Connect a platform** and choose a store. Just curious? **Look around with demo games** fills the shelf with examples, which go away when you connect a store.
 
-   | Store | What to do |
-   |---|---|
-   | Steam | Click **Sign in to Steam** and sign in. The window closes by itself. |
-   | Humble | Click **Sign in to Humble** and sign in. When you see your library, close that window. |
-   | Epic, GOG | Follow the link, sign in, copy what the steps ask for, and click **Paste and connect**. |
-   | itch.io | Follow the link, create an API key, copy it, and click **Paste and connect**. |
+| Store | How to connect |
+|---|---|
+| **Steam** | Click **Sign in to Steam** and sign in. The window closes by itself. |
+| **Humble** | Click **Sign in to Humble** and sign in. When you see your library, close that window. |
+| **Epic** and **GOG** | Open the link, sign in, copy what the steps show, then click **Paste and connect**. |
+| **itch.io** | Open the link, create a key, copy it, then click **Paste and connect**. |
 
-3. Wait for the first sync. Games appear as they are found, and missing covers and tags fill in afterwards.
-4. Repeat for your other stores, with **+** next to **Platform** or under **Sources**.
+Your games appear as they are found. Covers and tags fill in afterwards, which can take a while for a big library.
 
-Amazon, Xbox, PlayStation, EA, Ubisoft and Battle.net cannot be connected yet. Add those games under **Add games**, one at a time or from a CSV file. Discs and cartridges work too.
+**Games from anywhere else,** such as Xbox, PlayStation, Amazon, EA, Ubisoft, Battle.net or a disc on your real shelf, go in under **Add games**, one at a time or from a CSV file.
 
-## Everyday use
+## Enjoy your shelf
 
-- **Search:** press `/` and type a title or developer.
-- **Filter:** use the sidebar to pick platforms, status, tags and features. **−** next to a tag leaves it out.
-- **Save a view:** set some filters, then click **Save these filters**.
-- **Decide what to play:** **Pick one** opens a random entry from the current list.
-- **Open an entry** to set its status, mark it as a favorite, write notes, add your own tags, change the title or cover, or open its store page.
-- **Change several at once:** select them to set a status, add a tag, move them to another section, hide them or merge them.
-- **Same game on two stores:** Longshelf shows it once, with all its copies. **Possible duplicates** lists titles that are nearly the same. If two games were joined by mistake, open the entry and click **Split off**.
-- **Get new purchases:** Longshelf syncs once a day while it is running. To do it now, open **Sources** and click **Sync**.
+- **Find something:** press `/` and type a title or developer, or use the filters on the side.
+- **Cannot decide what to play?** Click **Pick one**.
+- **Make it yours:** open a game to mark it as playing or finished, make it a favorite, write notes, add tags or change its cover.
+- **Change many at once:** tick several games to tag, move, hide or merge them.
+- **Keep your favorite filters:** click **Save these filters** to come back to them later.
+- **Own it twice?** Longshelf shows it once, with all your copies. **Possible duplicates** lists the ones it is not sure about.
+- **Bought something new?** It appears at the next daily sync. To see it now, open **Sources** and click **Sync**.
 
-Tags, notes and changes stay in Longshelf. Nothing is sent to the stores.
+Your tags, notes and changes stay in Longshelf. They are never sent to the stores.
 
-## Start, stop, update and remove
+## Good to know
 
-**Start:** use the shortcut. It starts Longshelf if it is not running, then opens it in your browser.
+**Opening it again.** Use the Longshelf shortcut. If you did not add one, run the install line again and say yes to a shortcut.
 
-**Stop:** closing the browser tab does not stop Longshelf. It keeps running in the background, without a window, until you sign out or shut down. To stop it now, run this in PowerShell:
+**Closing it.** Closing the browser tab leaves Longshelf running quietly in the background, until you sign out of Windows or shut down. To stop it right away, paste this into PowerShell:
 
 ```powershell
 & "$env:LOCALAPPDATA\Longshelf\app\node.exe" "$env:LOCALAPPDATA\Longshelf\app\src\server\stop.ts"
 ```
 
-**Update:** Longshelf looks for a new version once a day and tells you. Nothing installs until you click **Update now**. It backs up your library first, and goes back to the old version if the new one does not start. **Settings > Updates** checks right away or turns this off. Running the install line again also updates, and repairs a broken installation.
+**Updating.** Longshelf tells you when there is a new version, and installs it only if you click **Update now**. Your library is backed up first.
 
-**Remove:** open **Windows Settings > Apps**, find Longshelf and uninstall it. Your library stays unless you choose to delete it.
+**Changing settings.** The gear icon has the language, how often to sync, updates and export. **Export** saves a copy of your library, which you can bring back under **Add games**.
 
-## Platforms
+**Removing it.** Open **Windows Settings > Apps** and uninstall Longshelf. Your library stays on your computer unless you choose to delete it.
 
-| Platform | How it connects | What you get | Risk |
-|---|---|---|---|
-| Steam | Official Web API, your own key | Games, play time, last played, tags, features | Low. "Game details" must be public. |
-| itch.io | API key from your settings | Games, covers, purchase date, optional bundles | Low |
-| GOG | Same login as GOG Galaxy (unofficial) | Games, GOG tags and features | Can break when GOG changes its site |
-| Epic | Same login as the Epic launcher (unofficial) | Games, covers, purchase date | Can break. Login lapses after a few weeks without a sync |
-| Humble | Session cookie (unofficial) | DRM-free games, software, books, audio, video, unused keys | Highest. Humble rebuilt its site in November 2026 |
-| Anything else | CSV file, or by hand | Title, platform, tags, play time | None |
+## Your logins and privacy
 
-**Steam** and **Humble** connect through **Sign in**, which opens a browser window with an empty, temporary profile. Longshelf never sees your password, does not touch your normal browser, and deletes that profile afterwards.
+- **Your passwords:** Longshelf never sees them. You sign in on the store's own page.
+- **What it keeps:** the access each store gives after you sign in, encrypted on your computer. Your library, notes and logins are all in `%LOCALAPPDATA%\Longshelf\data`. **Never share that folder:** someone who has it could use your logins.
+- **What it sends:** it asks the stores for your library, and looks up covers and tags online by title or store number. It also asks GitHub for new versions. Nothing about you goes to the makers of Longshelf.
 
-- **Steam:** Longshelf watches the window, reads your API key from Steam's own page and closes it.
-- **Humble:** Longshelf does not control the window, because Humble refuses that. Close it yourself once you see your library; Longshelf then reads only the login cookie it left.
-
-This needs Chrome or Edge; Brave, Vivaldi, Opera and Chromium should work too. Without one, use **Connect by hand instead**.
-
-**Epic and GOG** connect through your normal browser: sign in on the store's page, copy what the steps ask for, and click **Paste and connect**. **itch.io** works the same way with an API key.
-
-When a store stops accepting a login, a line above your games says so, with a button to sign in again. Longshelf notices at the next sync, which runs once a day unless you change it. Your games stay in the meantime.
-
-Epic, Humble, itch.io and imported games have few or no tags of their own. They borrow Steam's tags when the title matches a Steam game.
-
-The sidebar has a section for each kind: games, software, books, audio, video and other. Humble's file types decide most of it. Software is recognized by the bundle's name or by Steam. To correct one, open it and change **Listed under**.
-
-Humble has no covers for books, audio and video. Longshelf looks them up by title at Apple, then Open Library (books) or Steam (soundtracks and films). Only the title is sent. The first run takes about 3 seconds per title, because Apple limits requests.
-
-To set your own cover, open an entry and click **Change cover**. Paste an image link or upload a file. Uploads are shrunk and stored in your database. A linked image stays on its site, so it disappears if the site removes it.
-
-Longshelf is an independent project. It is not affiliated with or endorsed by any of these stores, and their names and logos are trademarks of their owners. "Unofficial" means the store does not offer that access to other apps: it may stop working, and it may go against the store's terms. Whether to connect an account is your decision.
-
-## Language
-
-Longshelf comes in English, Brazilian Portuguese and Spanish. The installer asks which one, and **Settings > Language** changes it later. A copy run from source starts in your browser's language.
-
-Longshelf does not translate your games. Titles, descriptions and tags come in the language set in your account on each store:
-
-- **Steam:** the language is read when you connect through **Sign in**. Connect again if you change it on Steam. It also applies to the descriptions and tags that games from other stores borrow from Steam.
-- **Epic and GOG:** the language is read at each sync.
-- **Humble and itch.io:** titles stay as the store sends them.
-
-When a store does not say, or has no translation, you see English. CSV files always hold the English titles and tags, so they can be imported again.
-
-## Your data
-
-Everything is in one folder, outside the app:
-
-- Windows: `%LOCALAPPDATA%\Longshelf\data`
-- Mac: `~/Library/Application Support/Longshelf/data`
-- Linux: `~/.local/share/longshelf/data`
-
-It holds the database, `secret.key`, which encrypts your logins, and `longshelf.log` when Longshelf runs in the background. Anyone with the database and the key can use your logins, so do not share the folder. Stop the app before copying it. Before each update, the library and key are copied to `backup` in the same folder.
-
-Earlier versions kept a `data` folder inside the app. The first start copies it to the new place and leaves the original. Once you have checked your library, delete the old folder, since it still holds your logins.
-
-**Settings > Export** saves your library, tags, status and notes. Importing that CSV under **Add games** brings them back; the JSON is for other tools.
-
-## Settings
-
-The gear icon opens the settings: language, how often to sync, export and updates. What belongs to one platform, such as its login, is under **Sources**.
-
-These environment variables cover the rest:
-
-| Name | Default | Purpose |
-|---|---|---|
-| `PORT` | the port chosen in the installer, or `4173` | Web address port |
-| `DATA_DIR` | See "Your data" | Where the database and key live. A relative path starts at the app folder |
-| `AUTO_SYNC_HOURS` | `24` | How often to sync until you choose in the settings. `0` turns it off |
-| `DATABASE_URL` | – | Use a Postgres server instead of the built-in database |
-| `LONGSHELF_SECRET` | – | 64 hex characters to use instead of `secret.key` |
+**Steam and itch.io** offer this kind of access to other apps. **Epic, GOG and Humble** do not: Longshelf reads your library the way their own app or website does. That can stop working when they change something, and it may go against their terms. Whether to connect them is your decision.
 
 ## If something goes wrong
 
-| Problem | What to do |
+| What happens | What to do |
 |---|---|
-| The page does not open | Use the shortcut, not a bookmark: Longshelf may not be running. |
-| "Port 4173 is not available" | Another program uses it. Run the install line again and accept the free port it suggests. |
-| **Sign in** does nothing | Look for the window in the taskbar. It needs Chrome or Edge. Without them, use **Connect by hand instead**. |
-| A store asks you to sign in again | Its login ended. Click the button in that message. Your games stay in the meantime. |
-| Steam connects but shows no games | In your Steam privacy settings, set **Game details** to public, then sync again. |
-| A game is in the wrong section | Open it and change **Listed under**. |
-| Anything else | Look in `longshelf.log` in [your data folder](#your-data), then [open an issue](https://github.com/bflemos/long-shelf/issues). Issues are public: never post keys, cookies or your data folder. |
+| The page does not open | Use the Longshelf shortcut. A browser bookmark works only while Longshelf is running. |
+| It says a port is not available | Another program is in the way. Run the install line again and accept the number it suggests. |
+| No sign-in window appears | Look for it in the taskbar. It needs Chrome or Edge. Without them, choose **Connect by hand instead**. |
+| A store asks you to sign in again | That is normal from time to time. Click the button in the message. Your games stay. |
+| Steam shows no games | In Steam, set **Profile > Privacy > Game details** to **Public**, then sync again. |
+| A title is in the wrong section | Open it and change **Listed under**. |
+| Titles are in the wrong language | They follow the language of your account in each store. Change it there. For Steam, connect again afterwards. Humble and itch.io titles stay as those stores send them. |
 
-## Run from source
-
-Needs [Node.js](https://nodejs.org) 24 or newer and Git.
-
-```
-git clone https://github.com/bflemos/long-shelf.git
-cd long-shelf
-npm install
-npm run build
-npm start
-```
-
-Then open http://localhost:4173. Press Ctrl+C to stop it.
-
-| Command | What it does |
-|---|---|
-| `npm start` | Runs Longshelf in this terminal |
-| `npm run open` | Starts it in the background and opens the browser. It keeps running when you close the terminal |
-| `npm run stop` | Stops the one in the background |
-| `npm run dev` | Runs the server and a hot-reloading client at http://localhost:5173 |
-| `npm test`, `npm run typecheck` | Check the code |
-
-To update this copy, run `git pull`, `npm install` and `npm run build`. It does not update itself.
-
-It uses the same library as the installed app, so only one of them runs at a time. Set `DATA_DIR` to work on a separate library.
-
-## Add a platform
-
-Write one file in `src/connectors` that implements `Connector` (`authorize` and `fetchLibrary`), and list it in `src/connectors/index.ts`. The connect form, sync, merging and tags work without more code.
-
-Design choices and the plan for several users are in [docs/decisions.md](docs/decisions.md).
-
-## Make a release
-
-[docs/releasing.md](docs/releasing.md) explains it step by step. `npm run build` and then `npm run package` build the Windows package in `release` without publishing anything.
-
-A fork needs its own signing key, made once with `npm run release -- keygen`, and its own address in the app and the installer. Without a key, updates stay off.
+Still stuck, or have an idea? [Tell us here](https://github.com/bflemos/long-shelf/issues). Everyone can read what you post, so leave out keys, logins and your data folder.
 
 ## License
 
-Longshelf is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You can use, change and share it for any noncommercial purpose. Commercial use needs separate permission: [open an issue](https://github.com/bflemos/long-shelf/issues) to ask.
+Free for any noncommercial purpose, under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). For commercial use, [ask first](https://github.com/bflemos/long-shelf/issues).
 
-Bug reports are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Longshelf is an independent project. It is not affiliated with or endorsed by any of these stores. Their names and logos are trademarks of their owners.
