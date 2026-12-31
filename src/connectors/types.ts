@@ -59,28 +59,37 @@ export interface ConnectorContext {
   progress(phase: string, done: number, total: number | null): void;
 }
 
-/** A tab of the sign-in window. Text, html and cookies are read only when a connector asks for them. */
+/** A tab of the sign-in window. Text and html are read only when a connector asks for them. */
 export interface SignInPage {
   url: URL;
   text(): Promise<string>;
   html(): Promise<string>;
-  /** The cookies this page's address receives. */
-  cookies(): Promise<{ name: string; value: string }[]>;
 }
 
-export interface BrowserSignIn {
+export interface Cookie { name: string; value: string }
+
+interface SignInStart {
   start: string;
   /** Shown while the window is open, when signing in is not all there is to do. */
   note?: string;
+}
+/** A window that the app controls. The store can tell, and may refuse it. */
+export interface ControlledSignIn extends SignInStart {
   /** The input for authorize(), once the page shows it. Must check the address before reading anything else. */
   read(page: SignInPage): Promise<Record<string, string> | undefined>;
-  /** Keep the window open while the store refuses what was read, because the user may not be done yet. */
-  keepOpen?: boolean;
+}
+/** An ordinary window that the user closes when done. Works only when the login is a cookie that outlives the window. */
+export interface OrdinarySignIn extends SignInStart {
+  /** The input for authorize(), from the cookies that the start address receives. */
+  readCookies(cookies: Cookie[]): Record<string, string> | undefined;
 }
 
 export interface Connector extends Omit<ConnectorDto, 'signIn'> {
-  /** Signing in through a browser window instead of copying something by hand. */
-  browser?: BrowserSignIn;
+  /**
+   * Signing in through a browser window, instead of copying something by hand.
+   * Epic, GOG and Humble, and Google's sign-in, refuse a controlled one.
+   */
+  browser?: ControlledSignIn | OrdinarySignIn;
   /** Turns what the user typed into stored credentials, and proves they work. */
   authorize(input: Record<string, string>, http: Http): Promise<{ credentials: Credentials; accountId: string; accountName: string }>;
   fetchLibrary(credentials: Credentials, ctx: ConnectorContext): Promise<FetchResult>;

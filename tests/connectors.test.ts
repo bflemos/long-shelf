@@ -212,6 +212,15 @@ describe('humble', () => {
   });
   it('finds the session cookie in a pasted header', () => {
     expect(parseCookie('Cookie: a=1; ory_session_ab12=zzz%3D; b=2')).toBe('ory_session_ab12=zzz%3D');
+    for (const copied of [
+      `curl 'https://www.humblebundle.com/home/library' -H 'accept: text/html' -b 'a=1; ory_session_ab12=zzz%3D; b=2' -H 'x: y'`,
+      `curl 'https://www.humblebundle.com/home/library' -H 'cookie: a=1; ory_session_ab12=zzz%3D' --compressed`,
+      'curl ^"https://www.humblebundle.com/home/library^" ^\r\n  -b ^"a=1; ory_session_ab12=zzz^%^3D^" ^\r\n  -H ^"x: y^"',
+      '$session.Cookies.Add((New-Object System.Net.Cookie("ory_session_ab12", "zzz%3D", "/", ".humblebundle.com")))',
+      'ory_session_ab12\tzzz%3D\t.humblebundle.com\t/',
+      'ory_session_ab12:"zzz%3D"',
+    ]) expect(parseCookie(copied)).toBe('ory_session_ab12=zzz%3D');
+    expect(() => parseCookie('ory_session_ab12')).toThrow(AuthError);
     expect(() => parseCookie('zzz')).toThrow(AuthError);
   });
 });

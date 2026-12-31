@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { Connector } from '../connectors/types.ts';
+import type { Connector, ControlledSignIn, OrdinarySignIn } from '../connectors/types.ts';
 import { AuthError, UpstreamError } from '../connectors/http.ts';
 import { t } from '../shared/i18n.ts';
 import { PLATFORM_LABEL, type Platform, type SignInDto } from '../shared/types.ts';
-import type { SignInWindow } from './browser.ts';
+import type { OrdinaryWindow, SignInWindow } from './browser.ts';
 import { Invalid } from './library.ts';
 
 interface Options {
@@ -12,6 +12,7 @@ interface Options {
   /** Asked every time, so a browser installed later is found without a restart. */
   available?: () => boolean;
   open: (url: string) => Promise<SignInWindow>;
+  openOrdinary: (url: string) => OrdinaryWindow;
   every?: number;
   limit?: number;
 }
@@ -41,7 +42,7 @@ export class SignIn {
     const run: Run = { id: randomUUID(), userId, platform, phase: 'waiting', error: null, stop: false, ended: Promise.resolve() };
     this.#run = run;
     if (before) before.stop = true;
-    run.ended = (before?.ended ?? Promise.resolve()).then(() => this.#watch(run, connector, options)).then(
+    run.ended = (before?.ended ?? Promise.resolve()).then(() => this.#signIn(run, connector, options)).then(
       (error) => { run.error = error; run.phase = error ? 'failed' : 'done'; },
       (e) => {
         const known = e instanceof AuthError || e instanceof UpstreamError || e instanceof Invalid;
@@ -62,44 +63,57 @@ export class SignIn {
   }
 
   /** Returns why it ended without a login, or null when connected. */
-  async #watch(run: Run, { browser, platform }: Connector, options: Record<string, string>): Promise<string | null> {
-    const { every = 500, limit = 15 * 60_000 } = this.#o;
+  async #signIn(run: Run, { browser, platform }: Connector, options: Record<string, string>): Promise<string | null> {
     if (run.stop) return t('Cancelled.');
-    const window = await this.#o.open(browser!.start);
+    const connect = (found: Record<string, string>) => this.#o.connect(run.userId, platform, { ...options, ...found });
+    return 'readCookies' in browser! ? this.#afterwards(run, browser, connect) : this.#watch(run, browser!, connect);
+  }
+
+  /** Waits until the user closes an ordinary window, then looks for the login it left. */
+  async #afterwards(run: Run, browser: OrdinarySignIn, connect: (found: Record<string, string>) => Promise<unknown>): Promise<string | null> {
+    const { every = 500, limit = 15 * 60_000 } = this.#o;
+    const window = this.#o.openOrdinary(browser.start);
+    try {
+      const until = Date.now() + limit;
+      while (!window.closed()) {
+        if (run.stop) return t('Cancelled.');
+        if (Date.now() >= until) return t('The sign-in took too long, so the window was closed. Try again.');
+        await new Promise((r) => setTimeout(r, every));
+      }
+      run.phase = 'connecting';
+      const found = browser.readCookies(await window.cookies(browser.start));
+      if (!found) return t('No {store} login was found. Sign in until you see your library, then close the window.', { store: PLATFORM_LABEL[run.platform] });
+      if (run.stop) return t('Cancelled.');
+      await connect(found);
+      return null;
+    } finally {
+      await window.close();
+    }
+  }
+
+  async #watch(run: Run, browser: ControlledSignIn, connect: (found: Record<string, string>) => Promise<unknown>): Promise<string | null> {
+    const { every = 500, limit = 15 * 60_000 } = this.#o;
+    const window = await this.#o.open(browser.start);
     let closed: Promise<void> | undefined;
     const close = () => closed ??= window.close();
     try {
       const until = Date.now() + limit;
-      let tried = new Set<string>();
-      let refused: string | null = null;
       while (Date.now() < until) {
         if (run.stop) return t('Cancelled.');
         const pages = await window.pages();
-        if (!pages) return refused ?? t('The window was closed before {store} was connected.', { store: PLATFORM_LABEL[platform] });
-        const showing = new Set<string>();
+        if (!pages) return t('The window was closed before {store} was connected.', { store: PLATFORM_LABEL[run.platform] });
         for (const page of pages) {
           // A page can navigate away while it is read. The next round looks again.
-          const found = await browser!.read(page).catch(() => undefined);
-          if (!found) continue;
-          const key = JSON.stringify([page.url.href, found]);
-          showing.add(key);
-          if (tried.has(key) || run.stop) continue;
+          const found = await browser.read(page).catch(() => undefined);
+          if (!found || run.stop) continue;
           run.phase = 'connecting';
-          if (!browser!.keepOpen) await close();
-          try {
-            await this.#o.connect(run.userId, platform, { ...options, ...found });
-            return null;
-          } catch (e) {
-            if (!browser!.keepOpen || !(e instanceof AuthError)) throw e;
-            refused = e.message;
-            run.phase = 'waiting';
-          }
+          await close();
+          await connect(found);
+          return null;
         }
-        // Only what is still on screen counts as tried: the user may leave to enter a code and come back.
-        tried = showing;
         await new Promise((r) => setTimeout(r, every));
       }
-      return refused ?? t('The sign-in took too long, so the window was closed. Try again.');
+      return t('The sign-in took too long, so the window was closed. Try again.');
     } finally {
       await close();
     }

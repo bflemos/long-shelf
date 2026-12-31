@@ -174,7 +174,7 @@ export function createApp({ db, sync, userId: localUser, allowedHosts, webDir, u
     connectors: connectors.map(({ platform, access, accessNote, steps, fields, browser }): ConnectorDto => ({
       platform, access, accessNote: t(accessNote), steps: steps.map((s) => ({ ...s, text: t(s.text) })),
       fields: fields.map((f) => ({ ...f, label: t(f.label), ...(f.hint && { hint: t(f.hint) }), ...(f.placeholder && { placeholder: t(f.placeholder) }) })),
-      signIn: browser && signIn ? { available: signIn.available, note: browser.note ? t(browser.note) : null } : null,
+      signIn: browser && signIn ? { available: signIn.available, note: browser.note ? t(browser.note) : null, closeWhenDone: 'readCookies' in browser } : null,
     })),
   }));
   api.get('/connections', async (c) => c.json({ connections: await sync.list(c.get('userId')), metadata: sync.metadataStatus(c.get('userId')) }));

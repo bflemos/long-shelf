@@ -94,18 +94,18 @@ const findKey = (value: unknown, key: string, ok: (v: any) => boolean): any => {
 };
 const isObject = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** The session cookie, as "name=value". Accepts a pasted Cookie header too. */
+/** The session cookie, as "name=value", from any text that holds it: a Cookie header, or a request copied as cURL, PowerShell or a table row. */
 export function parseCookie(input: string): string {
-  const v = input.trim().replace(/^cookie:\s*/i, '');
-  const session = v.match(/\bory_session_\w+=[^;\s]+/)?.[0];
-  if (session) return session;
-  throw new AuthError(t('Paste the cookie as name=value. Its name starts with "ory_session_".'));
+  // Copied for the Windows command prompt, special characters have a caret before them.
+  const session = input.replaceAll('^', '').match(/\b(ory_session_\w+)["'\s:=,]+([^;\s"',]+)/);
+  if (session) return `${session[1]}=${session[2]}`;
+  throw new AuthError(t('No Humble login in that text. It needs a cookie whose name starts with "ory_session_". Sign in to Humble first, then copy again.'));
 }
 
 /** Asks Humble's login service why the library is not visible with this cookie. */
 async function explain(http: Http, cookie: string): Promise<Error> {
   const r = await http.text(WHOAMI, { redirect: 'manual', headers: { cookie, 'user-agent': UA, accept: 'application/json' } });
-  if (r.status === 403 && r.body.includes('aal2')) return new AuthError(t('Humble still wants your two-factor code for this login. Finish signing in, open your library, then copy the cookie again.'));
+  if (r.status === 403 && r.body.includes('aal2')) return new AuthError(t('Humble still wants your two-factor code for this login. Finish signing in until you see your library, then try again.'));
   if (r.status === 401) return new AuthError(t('Humble does not recognize this cookie. It may be incomplete or expired. Copy the whole value again, and do not sign out of Humble afterwards.'));
   if (r.status === 200) return new UpstreamError(t('Humble accepts this cookie, but the library page looks different than expected. This connector needs an update.'));
   return new UpstreamError(t('Humble did not show your library, and its login check returned HTTP {status}. Try again later.', { status: String(r.status) }));
@@ -230,23 +230,20 @@ export const humble: Connector = {
   accessNote: tr('Humble has no public API. This reads your library pages with your session cookie, which gives full access to your Humble account. It stays encrypted on this computer.'),
   steps: [
     { text: tr('Sign in to Humble, including any two-factor code, and open your library.'), url: BASE },
-    { text: tr('Press F12. Open Application (Chrome, Edge) or Storage (Firefox), then Cookies, then humblebundle.com.') },
-    { text: tr('Copy the name and value of the cookie that starts with "ory_session_", joined with "=".') },
+    { text: tr('On the library page, press F12, open the Network tab and press F5.') },
+    { text: tr('Right-click the first line, "library", and choose Copy > Copy as cURL. Any version of it works.') },
   ],
   fields: [
-    { name: 'cookie', label: tr('Session cookie'), type: 'secret', placeholder: 'ory_session_abc123=…' },
+    { name: 'cookie', label: tr('Session cookie'), type: 'secret', placeholder: 'ory_session_abc123=…', hint: tr('Paste the copied text as it is. Longshelf keeps only the login cookie from it. The cookie alone, as name=value, works too.') },
     { name: 'includeRevealed', label: tr('Also list game keys I already revealed'), type: 'checkbox', hint: tr('Usually these are already in your Steam library.') },
   ],
 
   browser: {
     start: BASE,
-    async read({ url, cookies }) {
-      // Humble comes back to the library after the password and the two-factor code.
-      if (!url.href.startsWith(BASE)) return undefined;
-      const session = (await cookies()).find((c) => c.name.startsWith('ory_session_'));
-      return session ? { cookie: `${session.name}=${session.value}` } : undefined;
+    readCookies(cookies) {
+      const session = cookies.find((c) => c.name.startsWith('ory_session_'));
+      return session && { cookie: `${session.name}=${session.value}` };
     },
-    keepOpen: true,
   },
 
   async authorize(input, http) {

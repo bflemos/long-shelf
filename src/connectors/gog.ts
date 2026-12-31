@@ -29,15 +29,10 @@ export const gog: Connector = {
   access: 'unofficial',
   accessNote: tr('GOG has no public API. This uses the same login as GOG Galaxy, like Heroic and Playnite do.'),
   steps: [
-    { text: tr('Sign in to GOG in the page that opens. It ends on a blank page.'), url: LOGIN },
+    { text: tr('Sign in to GOG in the page that opens. It ends on a blank page. If you land anywhere else, open it again.'), url: LOGIN },
     { text: tr('Copy the full address of that blank page. It contains "code=".') },
   ],
   fields: [{ name: 'code', label: tr('Address of the blank page'), type: 'secret', placeholder: 'https://embed.gog.com/on_login_success?origin=client&code=…' }],
-
-  browser: {
-    start: LOGIN,
-    read: async ({ url }) => (url.origin === 'https://embed.gog.com' && url.pathname === '/on_login_success' && url.searchParams.has('code') ? { code: url.href } : undefined),
-  },
 
   async authorize(input, http) {
     const raw = (input.code ?? '').trim();

@@ -2,46 +2,33 @@ import { describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { AuthError } from '../src/connectors/http.ts';
 import { connectorFor } from '../src/connectors/index.ts';
-import type { SignInPage } from '../src/connectors/types.ts';
+import type { ControlledSignIn, Cookie, SignInPage } from '../src/connectors/types.ts';
 import { findBrowser, privateFlag } from '../src/server/browser.ts';
 import { SignIn } from '../src/server/signin.ts';
 import type { Platform } from '../src/shared/types.ts';
 
-const page = (url: string, p: { text?: string; html?: string; cookies?: Record<string, string> } = {}): SignInPage => ({
+const page = (url: string, p: { text?: string; html?: string } = {}): SignInPage => ({
   url: new URL(url), text: async () => p.text ?? '', html: async () => p.html ?? '',
-  cookies: async () => Object.entries(p.cookies ?? {}).map(([name, value]) => ({ name, value })),
 });
-const read = (p: Platform, x: SignInPage) => connectorFor(p)!.browser!.read(x);
-const CODE = 'ab12'.repeat(8);
-const GOG = 'https://embed.gog.com/on_login_success?origin=client&code=abcdefghijklmnopqrstuvwxyz';
-const LIBRARY = 'https://www.humblebundle.com/home/library';
+const read = (p: Platform, x: SignInPage) => (connectorFor(p)!.browser as ControlledSignIn).read(x);
+const KEY = '0A'.repeat(16);
+const KEY_PAGE = 'https://steamcommunity.com/dev/apikey';
+const HTML = '<script>g_steamID = "76561197960287930";</script>';
+const DONE = page(KEY_PAGE, { text: `Chave: ${KEY}\nNome`, html: HTML });
+const LOGIN = page('https://steamcommunity.com/login/home');
 
-describe('what is read from each store', () => {
-  it('gog: the code in the final address', async () => {
-    expect(await read('gog', page(GOG))).toEqual({ code: GOG });
-    expect(await read('gog', page('https://login.gog.com/auth?code=abc'))).toBeUndefined();
-  });
-  it('epic: the code on the final page, not an empty one', async () => {
-    const url = 'https://www.epicgames.com/id/api/redirect?clientId=x&responseType=code';
-    expect(await read('epic', page(url, { text: `{"redirectUrl":"x","authorizationCode":"${CODE}"}` }))).toEqual({ code: CODE });
-    expect(await read('epic', page(url, { text: '{"authorizationCode":null}' }))).toBeUndefined();
-  });
+describe('what is read from the page', () => {
   it('steam: the key and the account, once a key exists', async () => {
-    const url = 'https://steamcommunity.com/dev/apikey';
-    const html = '<script>g_steamID = "76561197960287930";</script>';
-    expect(await read('steam', page(url, { text: `Chave: ${'0A'.repeat(16)}\nNome`, html }))).toEqual({ apiKey: '0A'.repeat(16), profile: '76561197960287930' });
-    expect(await read('steam', page(url, { text: 'Register a key', html }))).toBeUndefined();
+    expect(await read('steam', DONE)).toEqual({ apiKey: KEY, profile: '76561197960287930' });
+    expect(await read('steam', page(KEY_PAGE, { text: 'Register a key', html: HTML }))).toBeUndefined();
   });
-  it('humble: only the session cookie', async () => {
-    expect(await read('humble', page(LIBRARY, { cookies: { other: '1', ory_session_abc: 'v' } }))).toEqual({ cookie: 'ory_session_abc=v' });
-    expect(await read('humble', page(LIBRARY, { cookies: { other: '1' } }))).toBeUndefined();
-  });
-  it.each(['gog', 'epic', 'steam', 'humble'] as const)('%s: reads nothing on another site', async (p) => {
+  it('nothing is read on another site', async () => {
     const spy = vi.fn(async () => '');
-    for (const path of ['/on_login_success?code=abc', '/id/api/redirect', '/dev/apikey', '/home/library']) {
-      expect(await read(p, { url: new URL(`https://evil.test${path}`), text: spy, html: spy, cookies: async () => { await spy(); return []; } })).toBeUndefined();
-    }
+    expect(await read('steam', { url: new URL('https://evil.test/dev/apikey'), text: spy, html: spy })).toBeUndefined();
     expect(spy).not.toHaveBeenCalled();
+  });
+  it.each(['epic', 'gog'] as const)('%s has no window, because it refuses one', (p) => {
+    expect(connectorFor(p)!.browser).toBeUndefined();
   });
 });
 
@@ -50,44 +37,42 @@ describe('sign-in window', () => {
     const close = vi.fn(async () => {});
     let i = 0;
     const open = vi.fn(async () => ({ close, pages: async () => rounds[Math.min(i++, rounds.length - 1)]! }));
-    const signIn = new SignIn({ find: connectorFor, connect, open, every: 1, limit });
+    const signIn = new SignIn({ find: connectorFor, connect, open, openOrdinary: () => { throw new Error('ordinary'); }, every: 1, limit });
     const end = () => vi.waitFor(() => { const s = signIn.status('u')!; expect(['done', 'failed']).toContain(s.phase); return s; });
     return { signIn, connect, open, close, end };
   }
 
   it('waits for the final page, closes the window and connects with the chosen options', async () => {
-    const t = setup([[page('https://login.gog.com/auth')], [page(GOG)]]);
-    expect(await t.signIn.start('u', 'gog', { extra: 'true' })).toMatchObject({ phase: 'waiting' });
+    const t = setup([[LOGIN], [DONE]]);
+    expect(await t.signIn.start('u', 'steam', { extra: 'true' })).toMatchObject({ phase: 'waiting' });
     expect(await t.end()).toMatchObject({ phase: 'done', error: null });
-    expect(t.connect).toHaveBeenCalledExactlyOnceWith('u', 'gog', { extra: 'true', code: GOG });
+    expect(t.connect).toHaveBeenCalledExactlyOnceWith('u', 'steam', { extra: 'true', apiKey: KEY, profile: '76561197960287930' });
     expect(t.close).toHaveBeenCalledOnce();
   });
   it('says so when the user closes the window', async () => {
-    const t = setup([[page('https://login.gog.com/auth')], null]);
-    await t.signIn.start('u', 'gog', {});
-    expect((await t.end()).error).toMatch(/closed before GOG/);
+    const t = setup([[LOGIN], null]);
+    await t.signIn.start('u', 'steam', {});
+    expect((await t.end()).error).toMatch(/closed before Steam/);
     expect(t.connect).not.toHaveBeenCalled();
   });
   it('reports a refused code and does not try it twice', async () => {
-    const t = setup([[page(GOG)]], vi.fn(async () => { throw new AuthError('No.'); }));
-    await t.signIn.start('u', 'gog', {});
+    const t = setup([[DONE]], vi.fn(async () => { throw new AuthError('No.'); }));
+    await t.signIn.start('u', 'steam', {});
     expect(await t.end()).toMatchObject({ phase: 'failed', error: 'No.' });
     expect(t.connect).toHaveBeenCalledOnce();
   });
-  it('humble: keeps waiting while a two-factor code is missing, then tries the same cookie again', async () => {
-    const library = page(LIBRARY, { cookies: { ory_session_a: 'v' } });
-    const connect = vi.fn(async (): Promise<unknown> => 'id').mockRejectedValueOnce(new AuthError('Two-factor.'));
-    const t = setup([[library], [library], [page('https://auth.humblebundle.com/login')], [library]], connect);
-    await t.signIn.start('u', 'humble', {});
+  it('waits while Steam has no key yet', async () => {
+    const t = setup([[page(KEY_PAGE, { text: 'Register a key', html: HTML })], [DONE]]);
+    await t.signIn.start('u', 'steam', {});
     expect((await t.end()).phase).toBe('done');
-    expect(connect).toHaveBeenCalledTimes(2);
+    expect(t.connect).toHaveBeenCalledOnce();
   });
   it('gives up after a while, and can be cancelled', async () => {
-    const slow = setup([[page('https://login.gog.com/auth')]], undefined, 20);
-    await slow.signIn.start('u', 'gog', {});
+    const slow = setup([[LOGIN]], undefined, 20);
+    await slow.signIn.start('u', 'steam', {});
     expect((await slow.end()).error).toMatch(/too long/);
-    const t = setup([[page('https://login.gog.com/auth')]]);
-    await t.signIn.start('u', 'gog', {});
+    const t = setup([[LOGIN]]);
+    await t.signIn.start('u', 'steam', {});
     await t.signIn.cancel('someone else');
     expect(t.signIn.status('u')).not.toBeNull();
     await t.signIn.cancel('u');
@@ -95,18 +80,59 @@ describe('sign-in window', () => {
     expect(t.close.mock.calls.length).toBe(t.open.mock.calls.length);
   });
   it('replaces an unfinished sign-in, and hides it from other users', async () => {
-    const t = setup([[page('https://login.gog.com/auth')]]);
-    await t.signIn.start('u', 'gog', {});
-    await t.signIn.start('u', 'epic', {});
-    expect(t.signIn.status('u')).toMatchObject({ platform: 'epic', phase: 'waiting' });
+    const t = setup([[LOGIN]]);
+    const first = await t.signIn.start('u', 'steam', {});
+    const second = await t.signIn.start('u', 'steam', {});
+    expect(second.id).not.toBe(first.id);
+    expect(t.signIn.status('u')).toMatchObject({ id: second.id, phase: 'waiting' });
     expect(t.signIn.status('other')).toBeNull();
     await t.signIn.cancel();
   });
   it('refuses platforms without a sign-in window, and computers without a browser', async () => {
     await expect(setup([null]).signIn.start('u', 'itch', {})).rejects.toThrow(/by hand/);
-    const none = new SignIn({ find: connectorFor, connect: async () => {}, available: () => false, open: async () => { throw new Error('opened'); } });
+    const none = new SignIn({ find: connectorFor, connect: async () => {}, available: () => false, open: async () => { throw new Error('opened'); }, openOrdinary: () => { throw new Error('opened'); } });
     expect(none.available).toBe(false);
-    await expect(none.start('u', 'gog', {})).rejects.toThrow(/needs Chrome or Edge/);
+    await expect(none.start('u', 'steam', {})).rejects.toThrow(/needs Chrome or Edge/);
+  });
+});
+
+describe('ordinary window', () => {
+  function setup(cookies: Cookie[], closesAfter = 3, connect = vi.fn(async (): Promise<unknown> => 'id'), limit = 2000) {
+    let asked = 0;
+    const window = { closed: () => ++asked > closesAfter, cookies: vi.fn(async (_url: string) => cookies), close: vi.fn(async () => {}) };
+    const signIn = new SignIn({ find: connectorFor, connect, open: async () => { throw new Error('controlled'); }, openOrdinary: () => window, every: 1, limit });
+    const end = () => vi.waitFor(() => { const s = signIn.status('u')!; expect(['done', 'failed']).toContain(s.phase); return s; });
+    return { signIn, connect, window, end };
+  }
+
+  it('humble: takes only the session cookie, after the user closed the window', async () => {
+    const t = setup([{ name: 'other', value: '1' }, { name: 'ory_session_abc', value: 'v' }]);
+    await t.signIn.start('u', 'humble', { includeRevealed: 'true' });
+    expect(t.window.cookies).not.toHaveBeenCalled();
+    expect(await t.end()).toMatchObject({ phase: 'done', error: null });
+    expect(t.window.cookies).toHaveBeenCalledExactlyOnceWith('https://www.humblebundle.com/home/library');
+    expect(t.connect).toHaveBeenCalledExactlyOnceWith('u', 'humble', { includeRevealed: 'true', cookie: 'ory_session_abc=v' });
+    expect(t.window.close).toHaveBeenCalledOnce();
+  });
+  it('says so when there is no login, or Humble refuses it', async () => {
+    const none = setup([{ name: 'other', value: '1' }]);
+    await none.signIn.start('u', 'humble', {});
+    expect((await none.end()).error).toMatch(/No Humble login was found/);
+    expect(none.connect).not.toHaveBeenCalled();
+    const refused = setup([{ name: 'ory_session_abc', value: 'v' }], 1, vi.fn(async () => { throw new AuthError('Two-factor.'); }));
+    await refused.signIn.start('u', 'humble', {});
+    expect((await refused.end()).error).toBe('Two-factor.');
+    expect(refused.window.close).toHaveBeenCalledOnce();
+  });
+  it('closes the window when cancelled or left open too long, without reading it', async () => {
+    const slow = setup([], Infinity, undefined, 20);
+    await slow.signIn.start('u', 'humble', {});
+    expect((await slow.end()).error).toMatch(/too long/);
+    const t = setup([], Infinity);
+    await t.signIn.start('u', 'humble', {});
+    await t.signIn.cancel('u');
+    expect(slow.window.close).toHaveBeenCalledOnce();
+    for (const w of [slow.window, t.window]) expect(w.cookies).not.toHaveBeenCalled();
   });
 });
 

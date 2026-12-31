@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ControlledSignIn } from '../src/connectors/types.ts';
 import { epic } from '../src/connectors/epic.ts';
 import { gog } from '../src/connectors/gog.ts';
 import { steam } from '../src/connectors/steam.ts';
@@ -14,7 +15,7 @@ import { context, fakeHttp } from './helpers.ts';
 describe('the language of a store account', () => {
   it('steam: comes from the page read at sign-in and is kept with the login', async () => {
     const html = '<html class="x" lang="pt-br"><script>g_steamID = "76561197960287930";</script>';
-    const input = await steam.browser!.read({ url: new URL('https://steamcommunity.com/dev/apikey'), text: async () => `Key: ${'A'.repeat(32)}`, html: async () => html, cookies: async () => [] });
+    const input = await (steam.browser as ControlledSignIn).read({ url: new URL('https://steamcommunity.com/dev/apikey'), text: async () => `Key: ${'A'.repeat(32)}`, html: async () => html });
     expect(input).toMatchObject({ language: 'pt-br' });
   });
 

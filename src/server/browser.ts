@@ -1,14 +1,23 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
-import type { SignInPage } from '../connectors/types.ts';
+import type { Cookie, SignInPage } from '../connectors/types.ts';
 
 /** A browser window that this app opened for one sign-in. */
 export interface SignInWindow {
   /** The open tabs, or null once the user has closed the window. */
   pages(): Promise<SignInPage[] | null>;
   /** Closes the window and deletes its temporary profile. */
+  close(): Promise<void>;
+}
+
+/** An ordinary window that nothing controls. What it left behind can be read once the user has closed it. */
+export interface OrdinaryWindow {
+  closed(): boolean;
+  /** The cookies this address would receive. Only after the window has closed. */
+  cookies(url: string): Promise<Cookie[]>;
+  /** Closes the window if it is still open, and deletes its temporary profile. */
   close(): Promise<void>;
 }
 
@@ -42,18 +51,12 @@ export async function removeOldProfiles(dataDir: string): Promise<void> {
 }
 const removeProfile = (dir: string) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => { /* removed at the next start */ });
 
-/**
- * Opens a private window with an empty profile, so nothing of the user's own browser is read or changed.
- * It is watched through a pipe that only this process holds; a debugging port would be open to every program.
- * The browser tells sites that it is controlled by an app. That is deliberate: a site may refuse it.
- */
-export async function openWindow(exe: string, dataDir: string, url: string): Promise<SignInWindow> {
-  const profile = mkdtempSync(join(dataDir, PROFILE));
-  const child = spawn(exe, [
-    '--remote-debugging-pipe', `--user-data-dir=${profile}`, privateFlag(exe),
-    '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--new-window', url,
-  ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
+// Edge signs a new profile in with the Windows account. Without sync, no passwords or history go in or out.
+const profileFlags = (profile: string) => [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-sync'];
+const startControlled = (exe: string, flags: string[]) => control(spawn(exe, ['--remote-debugging-pipe', ...flags], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] }));
 
+/** Sends commands to a browser that was started with a debugging pipe. */
+function control(child: ChildProcess) {
   let ended = false;
   const waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   const exited = new Promise<void>((resolve) => {
@@ -94,15 +97,26 @@ export async function openWindow(exe: string, dataDir: string, url: string): Pro
     input.write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
   });
 
-  const close = async () => {
-    if (!ended) {
-      await Promise.race([send('Browser.close').catch(() => {}), exited]);
-      const timer = setTimeout(() => child.kill(), 5_000);
-      await exited;
-      clearTimeout(timer);
-    }
-    await removeProfile(profile);
+  const quit = async () => {
+    if (ended) return;
+    await Promise.race([send('Browser.close').catch(() => {}), exited]);
+    const timer = setTimeout(() => child.kill(), 5_000);
+    await exited;
+    clearTimeout(timer);
   };
+  return { send, quit, ended: () => ended, kill: () => child.kill() };
+}
+
+/**
+ * Opens a private window with an empty profile, so nothing of the user's own browser is read or changed.
+ * It is watched through a pipe that only this process holds; a debugging port would be open to every program.
+ * The browser tells sites that it is controlled by an app. That is deliberate: a site may refuse it.
+ */
+export async function openWindow(exe: string, dataDir: string, url: string): Promise<SignInWindow> {
+  const profile = mkdtempSync(join(dataDir, PROFILE));
+  const browser = startControlled(exe, [...profileFlags(profile), privateFlag(exe), '--disable-extensions', '--new-window', url]);
+  const { send } = browser;
+  const close = async () => { await browser.quit(); await removeProfile(profile); };
 
   const sessions = new Map<string, Promise<string>>();
   const session = (targetId: string) => {
@@ -118,9 +132,9 @@ export async function openWindow(exe: string, dataDir: string, url: string): Pro
 
   let opened = false;
   const pages = async () => {
-    if (ended) return null;
+    if (browser.ended()) return null;
     let targets: { type: string; targetId: string; url: string }[];
-    try { targets = (await send('Target.getTargets')).targetInfos; } catch (e) { if (ended) return null; throw e; }
+    try { targets = (await send('Target.getTargets')).targetInfos; } catch (e) { if (browser.ended()) return null; throw e; }
     const tabs = targets.filter((t) => t.type === 'page');
     // Some browsers keep running without a window.
     if (!tabs.length && opened) return null;
@@ -129,10 +143,48 @@ export async function openWindow(exe: string, dataDir: string, url: string): Pro
       url: new URL(t.url),
       text: () => read(t.targetId, t.url, 'document.body.innerText'),
       html: () => read(t.targetId, t.url, 'document.documentElement.outerHTML'),
-      cookies: async () => (await send('Network.getCookies', { urls: [t.url] }, await session(t.targetId))).cookies.map(({ name, value }: { name: string; value: string }) => ({ name, value })),
     }));
   };
 
-  try { await send('Browser.getVersion'); } catch (e) { child.kill(); await close(); throw e; }
+  try { await send('Browser.getVersion'); } catch (e) { browser.kill(); await close(); throw e; }
   return { pages, close };
+}
+
+/**
+ * Opens an ordinary window with an empty profile of its own, for stores that refuse a controlled one.
+ * Nothing watches it. After the user closes it, the same browser opens that profile once more, without a window
+ * and without visiting any site, to say which cookies it holds: the files themselves are encrypted.
+ */
+export function openOrdinaryWindow(exe: string, dataDir: string, url: string): OrdinaryWindow {
+  const profile = mkdtempSync(join(dataDir, PROFILE));
+  // Without the last flag, some browsers stay in the background after their window closes.
+  const child = spawn(exe, [...profileFlags(profile), '--disable-background-mode', '--new-window', url], { stdio: 'ignore' });
+  let ended = false;
+  const exited = new Promise<void>((resolve) => {
+    const end = () => { ended = true; resolve(); };
+    child.once('exit', end);
+    child.once('error', end);
+  });
+  let deleted: Promise<void> | undefined;
+  return {
+    closed: () => ended,
+    async cookies(address) {
+      const browser = startControlled(exe, [...profileFlags(profile), '--headless=new', 'about:blank']);
+      try {
+        const { hostname: host } = new URL(address);
+        const { cookies } = await browser.send('Storage.getCookies') as { cookies: (Cookie & { domain: string })[] };
+        return cookies.filter((c) => c.domain === host || (c.domain.startsWith('.') && `.${host}`.endsWith(c.domain))).map(({ name, value }) => ({ name, value }));
+      } finally { await browser.quit(); }
+    },
+    close: () => deleted ??= (async () => {
+      if (!ended) {
+        // The first request is polite; what is still there after five seconds is ended.
+        if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid)], { stdio: 'ignore', windowsHide: true }).on('error', () => {}); else child.kill();
+        const timer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+        await exited;
+        clearTimeout(timer);
+      }
+      await removeProfile(profile);
+    })(),
+  };
 }

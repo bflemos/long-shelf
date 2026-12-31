@@ -39,7 +39,14 @@ For development, `npm run dev` runs the server and a hot-reloading client at htt
 | Humble | Session cookie (unofficial) | DRM-free games, software, books, audio, video, unused keys | Highest. Humble rebuilt its site in November 2026 |
 | Anything else | CSV file, or by hand | Title, platform, tags, play time | None |
 
-Steam, Epic, GOG and Humble connect through **Sign in**: Longshelf opens a private browser window on the store's own page, and closes it once you are signed in. It reads only what the connection needs from the page where signing in ends: a code, a key or the session cookie. It does not see your password or touch your normal browser. It needs Chrome or Edge; Brave, Vivaldi, Opera and Chromium should work too. Without one, or if a store refuses that window, use **Connect by hand instead**. itch.io needs an API key pasted by hand.
+**Steam** and **Humble** connect through **Sign in**, which opens a browser window with an empty, temporary profile. Longshelf never sees your password, does not touch your normal browser, and deletes that profile afterwards.
+
+- **Steam:** Longshelf watches the window, reads your API key from Steam's own page and closes it.
+- **Humble:** Longshelf does not control the window, because Humble refuses that. Close it yourself once you see your library; Longshelf then reads only the login cookie it left.
+
+This needs Chrome or Edge; Brave, Vivaldi, Opera and Chromium should work too. Without one, use **Connect by hand instead**.
+
+**Epic and GOG** connect through your normal browser: sign in on the store's page, copy what the steps ask for, and click **Paste and connect**. **itch.io** works the same way with an API key.
 
 When a store stops accepting a login, a line above your games says so, with a button to sign in again. Longshelf notices at the next sync, which runs once a day unless you change it. Your games stay in the meantime.
 

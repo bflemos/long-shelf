@@ -51,8 +51,8 @@ param(
       'The running Longshelf did not stop. Close it, then try again.' = 'O Longshelf em execu\u00e7\u00e3o n\u00e3o parou. Feche-o e tente de novo.'
       'Starting...' = 'Iniciando...'
       'Longshelf {0} is installed but did not start. The previous version is in {1}.' = 'O Longshelf {0} foi instalado, mas n\u00e3o iniciou. A vers\u00e3o anterior est\u00e1 em {1}.'
-      'No supported browser was found. The Sign in buttons for Steam, Epic, GOG and Humble will not work unless Chrome or Edge is installed.' = 'Nenhum navegador compat\u00edvel foi encontrado. Os bot\u00f5es para entrar em Steam, Epic, GOG e Humble s\u00f3 funcionam com o Chrome ou o Edge instalado.'
-      'You can still connect those stores by hand: Longshelf shows the steps.' = 'Voc\u00ea ainda pode conectar essas lojas manualmente: o Longshelf mostra os passos.'
+      'No supported browser was found. The Sign in buttons for Steam and Humble will not work unless Chrome or Edge is installed.' = 'Nenhum navegador compat\u00edvel foi encontrado. Os bot\u00f5es para entrar na Steam e na Humble s\u00f3 funcionam com o Chrome ou o Edge instalado.'
+      'You can still connect them by hand: Longshelf shows the steps.' = 'Voc\u00ea ainda pode conect\u00e1-las manualmente: o Longshelf mostra os passos.'
       'Longshelf {0} is installed. To remove it, use Windows Settings > Apps.' = 'O Longshelf {0} foi instalado. Para remov\u00ea-lo, use Configura\u00e7\u00f5es do Windows > Aplicativos.'
     }
     'es' = @{
@@ -75,8 +75,8 @@ param(
       'The running Longshelf did not stop. Close it, then try again.' = 'Longshelf no se detuvo. Ci\u00e9rralo e int\u00e9ntalo de nuevo.'
       'Starting...' = 'Iniciando...'
       'Longshelf {0} is installed but did not start. The previous version is in {1}.' = 'Longshelf {0} se instal\u00f3, pero no se inici\u00f3. La versi\u00f3n anterior est\u00e1 en {1}.'
-      'No supported browser was found. The Sign in buttons for Steam, Epic, GOG and Humble will not work unless Chrome or Edge is installed.' = 'No se encontr\u00f3 ning\u00fan navegador compatible. Los botones para iniciar sesi\u00f3n en Steam, Epic, GOG y Humble solo funcionan con Chrome o Edge instalado.'
-      'You can still connect those stores by hand: Longshelf shows the steps.' = 'Aun as\u00ed puedes conectar esas tiendas a mano: Longshelf muestra los pasos.'
+      'No supported browser was found. The Sign in buttons for Steam and Humble will not work unless Chrome or Edge is installed.' = 'No se encontr\u00f3 ning\u00fan navegador compatible. Los botones para iniciar sesi\u00f3n en Steam y Humble solo funcionan con Chrome o Edge instalado.'
+      'You can still connect them by hand: Longshelf shows the steps.' = 'Aun as\u00ed puedes conectarlas a mano: Longshelf muestra los pasos.'
       'Longshelf {0} is installed. To remove it, use Windows Settings > Apps.' = 'Longshelf {0} se instal\u00f3. Para quitarlo, usa Configuraci\u00f3n de Windows > Aplicaciones.'
     }
   }
@@ -233,8 +233,8 @@ param(
   if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
   Write-Host ''
   if ("$browser" -eq 'none') {
-    Write-Host (T 'No supported browser was found. The Sign in buttons for Steam, Epic, GOG and Humble will not work unless Chrome or Edge is installed.') -ForegroundColor Yellow
-    Write-Host (T 'You can still connect those stores by hand: Longshelf shows the steps.') -ForegroundColor Yellow
+    Write-Host (T 'No supported browser was found. The Sign in buttons for Steam and Humble will not work unless Chrome or Edge is installed.') -ForegroundColor Yellow
+    Write-Host (T 'You can still connect them by hand: Longshelf shows the steps.') -ForegroundColor Yellow
     Write-Host ''
   }
   Write-Host (T 'Longshelf {0} is installed. To remove it, use Windows Settings > Apps.' $version)

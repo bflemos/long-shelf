@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { serve } from '@hono/node-server';
 import { createHttp } from '../connectors/http.ts';
 import { createApp } from './app.ts';
-import { findBrowser, openWindow, removeOldProfiles } from './browser.ts';
+import { findBrowser, openOrdinaryWindow, openWindow, removeOldProfiles } from './browser.ts';
 import { config } from './config.ts';
 import { Vault } from './crypto.ts';
 import { t } from '../shared/i18n.ts';
@@ -71,6 +71,7 @@ const signIn = new SignIn({
   connect: (userId, platform, input) => sync.connect(userId, platform, input),
   available: () => !!findBrowser(),
   open: (url) => openWindow(findBrowser()!, config.dataDir, url),
+  openOrdinary: (url) => openOrdinaryWindow(findBrowser()!, config.dataDir, url),
 });
 
 const dist = join(config.root, 'dist');

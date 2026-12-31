@@ -49,19 +49,10 @@ export const epic: Connector = {
   access: 'unofficial',
   accessNote: tr('Epic has no public library API. This uses the same login as the Epic launcher, like Legendary and Heroic do.'),
   steps: [
-    { text: tr('Sign in to Epic in the page that opens. It ends on a short page of text.'), url: LOGIN },
-    { text: tr('Copy the whole text, or only the value after "authorizationCode".') },
+    { text: tr('Sign in to Epic in the page that opens. It ends on a short page of text. If you land anywhere else, open it again.'), url: LOGIN },
+    { text: tr('Copy all the text on that page (Ctrl+A, Ctrl+C).') },
   ],
   fields: [{ name: 'code', label: tr('Text from that page'), type: 'secret', placeholder: '{"redirectUrl":…,"authorizationCode":"…"}' }],
-
-  browser: {
-    start: LOGIN,
-    async read({ url, text }) {
-      if (url.origin !== 'https://www.epicgames.com' || url.pathname !== '/id/api/redirect') return undefined;
-      const code = findCode(await text());
-      return code ? { code } : undefined;
-    },
-  },
 
   async authorize(input, http) {
     const raw = (input.code ?? '').trim();

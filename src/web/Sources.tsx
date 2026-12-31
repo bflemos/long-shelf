@@ -11,19 +11,32 @@ function Connect({ connector, onDone, onBack }: { connector: ConnectorDto; onDon
   const checkboxes = connector.fields.filter((f) => f.type === 'checkbox').map((f) => (
     <label key={f.name} className="check"><input type="checkbox" checked={input[f.name] === 'true'} onChange={(e) => setInput({ ...input, [f.name]: String(e.target.checked) })} /><span>{f.label}{f.hint && <small>{f.hint}</small>}</span></label>
   ));
-  const connect = useAction(() => call('/connections', 'POST', { platform: connector.platform, input }).then(onDone));
+  const connect = useAction((pasted?: Record<string, string>) => call('/connections', 'POST', { platform: connector.platform, input: { ...input, ...pasted } }).then(onDone));
   const ready = connector.fields.every((f) => f.type === 'checkbox' || input[f.name]?.trim());
+  // With one thing to copy, a button can take it from the clipboard. Browsers ask the user first, or offer their own Paste button.
+  const typed = connector.fields.filter((f) => f.type !== 'checkbox');
+  const single = typed.length === 1 && 'clipboard' in navigator && 'readText' in navigator.clipboard ? typed[0]!.name : null;
+  const canPaste = single && !input[single]?.trim() ? single : null;
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const paste = async (name: string) => {
+    setPasteError(null);
+    connect.reset();
+    const text = await navigator.clipboard.readText().catch(() => null);
+    if (text === null) setPasteError(t('The browser did not let Longshelf read what you copied. Paste it into the box instead.'));
+    else if (!text.trim()) setPasteError(t('Nothing is copied yet. Follow the steps above, then try again.'));
+    else connect.mutate({ [name]: text });
+  };
   const signIn = connector.signIn?.available ? connector.signIn : null;
   const byHand = (
     <>
       <ol>{connector.steps.map((s) => <li key={s.text}>{s.text}{s.url && <> <a href={s.url} target="_blank" rel="noreferrer">{t('Open {site}', { site: new URL(s.url).hostname.replace('www.', '') })} <Icon name="out" /></a></>}</li>)}</ol>
-      <form className="stack" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (ready) connect.mutate(); }}>
-        {connector.fields.filter((f) => f.type !== 'checkbox').map((f) => (
+      <form className="stack" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (ready) { setPasteError(null); connect.mutate(undefined); } }}>
+        {typed.map((f) => (
           <label key={f.name}>{f.label}<input type={f.type === 'secret' ? 'password' : 'text'} autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} placeholder={f.placeholder} value={input[f.name] ?? ''} onChange={(e) => setInput({ ...input, [f.name]: e.target.value })} />{f.hint && <small>{f.hint}</small>}</label>
         ))}
         {!signIn && checkboxes}
-        {connect.error && <p className="error" role="alert">{errorText(connect.error)}</p>}
-        <div className="row"><button className={signIn ? '' : 'primary'} disabled={!ready || connect.isPending}>{connect.isPending ? t('Checking…') : t('Connect {store}', { store: platformLabel(connector.platform) })}</button>{!signIn && <button type="button" onClick={onBack}>{t('Back')}</button>}</div>
+        {(pasteError || connect.error) && <p className="error" role="alert">{pasteError ?? errorText(connect.error)}</p>}
+        <div className="row">{canPaste ? <button type="button" className={signIn ? '' : 'primary'} disabled={connect.isPending} onClick={() => void paste(canPaste)}>{connect.isPending ? t('Checking…') : t('Paste and connect')}</button> : <button className={signIn ? '' : 'primary'} disabled={!ready || connect.isPending}>{connect.isPending ? t('Checking…') : t('Connect {store}', { store: platformLabel(connector.platform) })}</button>}{!signIn && <button type="button" onClick={onBack}>{t('Back')}</button>}</div>
       </form>
     </>
   );
@@ -33,7 +46,7 @@ function Connect({ connector, onDone, onBack }: { connector: ConnectorDto; onDon
       {connector.signIn && !signIn && <p className="warn">{t('Signing in through a window needs Chrome or Edge, and neither was found. Install one and open this again, or follow the steps below.')}</p>}
       {signIn ? (
         <>
-          <WindowSignIn connector={connector} note={signIn.note} input={input} onDone={onDone} onBack={onBack}>{checkboxes}</WindowSignIn>
+          <WindowSignIn connector={connector} note={signIn.note} closeWhenDone={signIn.closeWhenDone} input={input} onDone={onDone} onBack={onBack}>{checkboxes}</WindowSignIn>
           <details><summary>{t('Connect by hand instead')}</summary>{byHand}</details>
         </>
       ) : byHand}
@@ -42,7 +55,7 @@ function Connect({ connector, onDone, onBack }: { connector: ConnectorDto; onDon
 }
 
 /** Opens the store's own sign-in page in a separate window, then waits until the server has the login. */
-function WindowSignIn({ connector, note, input, onDone, onBack, children }: { connector: ConnectorDto; note: string | null; input: Record<string, string>; onDone: () => void; onBack: () => void; children: ReactNode }) {
+function WindowSignIn({ connector, note, closeWhenDone, input, onDone, onBack, children }: { connector: ConnectorDto; note: string | null; closeWhenDone: boolean; input: Record<string, string>; onDone: () => void; onBack: () => void; children: ReactNode }) {
   const qc = useQueryClient();
   const { data } = useSignIn(true);
   const [mine, setMine] = useState<string | null>(null);
@@ -67,13 +80,13 @@ function WindowSignIn({ connector, note, input, onDone, onBack, children }: { co
     <div className="stack">
       {open || done ? (
         <>
-          <p className="progress" role="status"><span className="spinner" />{current!.phase === 'waiting' ? t('Sign in to {store} in the window that opened. It closes by itself.', { store: name }) : t('Connecting {store}…', { store: name })}</p>
+          <p className="progress" role="status"><span className="spinner" />{current!.phase === 'waiting' ? (closeWhenDone ? t('Sign in to {store} in the window that opened. When you see your library, close that window.', { store: name }) : t('Sign in to {store} in the window that opened. It closes by itself.', { store: name })) : t('Connecting {store}…', { store: name })}</p>
           {current!.phase === 'waiting' && <p className="hint">{note && <>{note} </>}{t('No window in sight? Look for it in the taskbar.')}</p>}
           <button disabled={cancel.isPending || current!.phase !== 'waiting'} onClick={() => cancel.mutate()}>{t('Cancel')}</button>
         </>
       ) : (
         <>
-          <p>{t("A private browser window opens on {store}'s own sign-in page. Longshelf does not see your password.", { store: name })}</p>
+          <p>{closeWhenDone ? t("A separate browser window opens on {store}'s own sign-in page. Close it once you are signed in. Longshelf then reads only the login cookie, never your password, and deletes that window's data.", { store: name }) : t("A private browser window opens on {store}'s own sign-in page. Longshelf does not see your password.", { store: name })}</p>
           {children}
           {error && <p className="error" role="alert">{error}</p>}
           <div className="row"><button className="primary" disabled={start.isPending} onClick={() => start.mutate()}>{t('Sign in to {store}', { store: name })}</button><button onClick={onBack}>{t('Back')}</button></div>

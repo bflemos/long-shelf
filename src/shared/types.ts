@@ -112,7 +112,7 @@ export interface ConnectorDto {
   steps: { text: string; url?: string }[];
   fields: FieldSpec[];
   /** Set when this platform can sign in through a browser window. Not available = no suitable browser on this computer. */
-  signIn: { available: boolean; note: string | null } | null;
+  signIn: { available: boolean; note: string | null; /** The user closes the window, instead of the app. */ closeWhenDone: boolean } | null;
 }
 
 export interface SignInDto {
