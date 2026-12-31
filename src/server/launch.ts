@@ -3,8 +3,11 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './config.ts';
+import { t } from '../shared/i18n.ts';
 import { findRunning } from './instance.ts';
+import { Settings } from './settings.ts';
 
+new Settings(config.dataDir); // sets the language of the message box
 const LOG_LIMIT = 5 * 1024 * 1024;
 const log = join(config.dataDir, 'longshelf.log');
 const running = () => findRunning(config.dataDir).catch(() => undefined);
@@ -48,7 +51,7 @@ while (!info?.ready && Date.now() < deadline) {
   if (!info?.ready) await new Promise((r) => setTimeout(r, 200));
 }
 if (!info?.ready) {
-  await report(`Longshelf could not start.\n\n${started?.output().split('\n').slice(-8).join('\n') ?? ''}\n\nLog: ${log}`);
+  await report(`${t('Longshelf could not start.')}\n\n${started?.output().split('\n').slice(-8).join('\n') ?? ''}\n\nLog: ${log}`);
   process.exit(1);
 }
 const url = `http://localhost:${info.port}`;

@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { connectorFor } from '../connectors/index.ts';
 import type { Connector, Credentials } from '../connectors/types.ts';
 import { AuthError, CancelledError, UpstreamError, cancellable, type Http } from '../connectors/http.ts';
+import { t, tr } from '../shared/i18n.ts';
 import { PLATFORM_LABEL, type ConnectionDto, type Platform } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import type { Vault } from './crypto.ts';
@@ -10,6 +11,7 @@ import { cachedMeta, enrich } from './metadata.ts';
 import { connections, copies, syncRuns } from './schema.ts';
 
 type Progress = { phase: string; done: number; total: number | null };
+const shown = (p: Progress | undefined) => (p ? { ...p, phase: t(p.phase) } : null);
 
 /**
  * Runs syncs in this process. The database holds the lock and the history, so moving the
@@ -30,12 +32,12 @@ export class SyncService {
 
   /** Runs left open by a crash would block new ones. */
   async recover() {
-    await this.db.update(syncRuns).set({ status: 'interrupted', finishedAt: new Date(), error: 'The app was closed during this sync.' }).where(eq(syncRuns.status, 'running'));
+    await this.db.update(syncRuns).set({ status: 'interrupted', finishedAt: new Date(), error: t('The app was closed during this sync.') }).where(eq(syncRuns.status, 'running'));
   }
 
   async connect(userId: string, platform: Platform, input: Record<string, string>): Promise<string> {
     const connector = this.find(platform);
-    if (!connector) throw new Invalid('This platform cannot be connected yet.');
+    if (!connector) throw new Invalid(t('This platform cannot be connected yet.'));
     const { credentials, accountId, accountName } = await connector.authorize(input, this.http);
     // Real games would otherwise be merged into the demo ones.
     await this.removeDemo(userId);
@@ -64,7 +66,7 @@ export class SyncService {
 
   async #get(userId: string, id: string) {
     const [c] = await this.db.select().from(connections).where(and(eq(connections.id, id), eq(connections.userId, userId)));
-    if (!c) throw new NotFound('Connection not found.');
+    if (!c) throw new NotFound(t('Connection not found.'));
     return c;
   }
 
@@ -72,12 +74,12 @@ export class SyncService {
   async start(userId: string, id: string): Promise<void> {
     const conn = await this.#get(userId, id);
     const connector = this.find(conn.platform);
-    if (conn.kind !== 'account' || !connector) throw new Invalid('This source does not sync.');
-    if (!conn.credentials) throw new Invalid('Connect this account again first.');
+    if (conn.kind !== 'account' || !connector) throw new Invalid(t('This source does not sync.'));
+    if (!conn.credentials) throw new Invalid(t('Connect this account again first.'));
     const [run] = await this.db.insert(syncRuns).values({ connectionId: id, status: 'running' }).onConflictDoNothing().returning({ id: syncRuns.id });
     if (!run) return; // already running
 
-    const entry = { progress: { phase: 'Starting', done: 0, total: null } as Progress, done: Promise.resolve(), abort: new AbortController() };
+    const entry = { progress: { phase: tr('Starting'), done: 0, total: null } as Progress, done: Promise.resolve(), abort: new AbortController() };
     this.#running.set(id, entry);
     entry.done = this.#run(conn, connector, run.id, entry)
       .catch((e) => console.error('sync bookkeeping failed:', e instanceof Error ? e.message : e))
@@ -92,26 +94,26 @@ export class SyncService {
     const { signal } = entry.abort;
     try {
       let credentials: Credentials;
-      try { credentials = this.vault.open(conn.credentials!, conn.id); } catch { throw new AuthError('The stored login cannot be read, because the key file changed. Sign in again.'); }
+      try { credentials = this.vault.open(conn.credentials!, conn.id); } catch { throw new AuthError(t('The stored login cannot be read, because the key file changed. Sign in again.')); }
       const result = await connector.fetchLibrary(credentials, {
         http: cancellable(this.http, signal),
         saveCredentials: async (c) => { if (!signal.aborted) await this.#save(conn.id, c); },
-        cachedMeta: (ids) => cachedMeta(this.db, conn.platform, ids),
+        cachedMeta: (ids, language) => cachedMeta(this.db, language ? `${conn.platform}@${language}` : conn.platform, ids),
         progress: (phase, done, total) => { entry.progress = { phase, done, total }; },
       });
-      if (signal.aborted) throw new CancelledError('Cancelled.');
+      if (signal.aborted) throw new CancelledError(t('Cancelled.'));
       const [last] = await this.db.select({ doubtful: syncRuns.doubtful }).from(syncRuns).where(and(eq(syncRuns.connectionId, conn.id), inArray(syncRuns.status, ['ok', 'partial']))).orderBy(desc(syncRuns.startedAt)).limit(1);
-      const applied = await applyLibrary(this.db, conn, result.items, { complete: result.complete, unsure: result.unsure, lastDoubt: last?.doubtful });
+      const applied = await applyLibrary(this.db, conn, result.items, { complete: result.complete, unsure: result.unsure, lastDoubt: last?.doubtful, language: result.language });
       const warnings = [...result.warnings, ...applied.warnings];
-      await this.db.update(connections).set({ state: 'ok', lastSyncAt: new Date() }).where(eq(connections.id, conn.id));
+      await this.db.update(connections).set({ state: 'ok', lastSyncAt: new Date(), language: result.language ?? null }).where(eq(connections.id, conn.id));
       await finish({ status: warnings.length ? 'partial' : 'ok', added: applied.added, missing: applied.missing, doubtful: applied.doubtful, warnings });
       this.refreshMetadata(conn.userId);
     } catch (e) {
-      if (signal.aborted) { await finish({ status: 'interrupted', error: 'Cancelled.' }); return; }
+      if (signal.aborted) { await finish({ status: 'interrupted', error: t('Cancelled.') }); return; }
       const known = e instanceof AuthError || e instanceof UpstreamError;
       if (!known) console.error(`${conn.platform} sync failed:`, e);
       await this.db.update(connections).set({ state: e instanceof AuthError ? 'needs_login' : 'error' }).where(eq(connections.id, conn.id));
-      await finish({ status: 'failed', error: known ? e.message : `Something went wrong while reading ${PLATFORM_LABEL[conn.platform]}. Details are in the server log.` });
+      await finish({ status: 'failed', error: known ? e.message : t('Something went wrong while reading {store}. Details are in the server log.', { store: PLATFORM_LABEL[conn.platform] }) });
     }
   }
 
@@ -119,7 +121,7 @@ export class SyncService {
   refreshMetadata(userId: string): void {
     const current = this.#enriching.get(userId);
     if (current) { current.again = true; return; }
-    const entry = { progress: { phase: 'Getting tags and covers', done: 0, total: null } as Progress, again: false, done: Promise.resolve(), warnings: [] as string[] };
+    const entry = { progress: { phase: tr('Getting tags and covers'), done: 0, total: null } as Progress, again: false, done: Promise.resolve(), warnings: [] as string[] };
     this.#enriching.set(userId, entry);
     entry.done = (async () => {
       do {
@@ -147,7 +149,7 @@ export class SyncService {
   #lastWarnings = new Map<string, string[]>();
 
   metadataStatus(userId: string) {
-    return { running: this.#enriching.get(userId)?.progress ?? null, warnings: this.#lastWarnings.get(userId) ?? [] };
+    return { running: shown(this.#enriching.get(userId)?.progress), warnings: this.#lastWarnings.get(userId) ?? [] };
   }
 
   async list(userId: string): Promise<ConnectionDto[]> {
@@ -160,7 +162,7 @@ export class SyncService {
       const run = runs.get(c.id);
       return {
         id: c.id, platform: c.platform, kind: c.kind, account: c.accountName, state: c.state, lastSyncAt: c.lastSyncAt?.toISOString() ?? null,
-        gameCount: counts.get(c.id) ?? 0, running: this.#running.get(c.id)?.progress ?? null,
+        gameCount: counts.get(c.id) ?? 0, running: shown(this.#running.get(c.id)?.progress),
         lastRun: run ? { status: run.status, added: run.added, missing: run.missing, finishedAt: run.finishedAt?.toISOString() ?? null, error: run.error, warnings: run.warnings } : null,
       };
     });

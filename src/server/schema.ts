@@ -24,6 +24,8 @@ export const connections = pgTable('connections', {
   credentials: text('credentials'),
   state: text('state').$type<'ok' | 'needs_login' | 'error' | 'disconnected'>().notNull().default('ok'),
   lastSyncAt: ts('last_sync_at'),
+  /** The language this account is set to on the store. Null = the store did not say. */
+  language: text('language'),
   createdAt: ts('created_at').notNull().defaultNow(),
 }, (t) => [uniqueIndex('connections_account').on(t.userId, t.platform, t.kind, t.accountId)]);
 
@@ -105,6 +107,7 @@ export const gameTags = pgTable('game_tags', {
 /**
  * Public store metadata, shared by all users: a game is looked up once, not once per user.
  * source "title" holds lookups for entries that only have a name (imports, Humble).
+ * source "steam@pt-BR" holds titles and summaries in another language, "steam-tags" (id = language) the names of the tags.
  * Copies with source "item" (books, audio...) have no row here: store lookups would find a game of that name.
  */
 export const catalog = pgTable('catalog', {

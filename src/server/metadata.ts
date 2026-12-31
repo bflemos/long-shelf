@@ -1,16 +1,18 @@
 import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Meta } from '../connectors/types.ts';
+import { steamLanguage } from '../connectors/language.ts';
+import { count, t, tr } from '../shared/i18n.ts';
 import { RateLimitError, pool, type Http } from '../connectors/http.ts';
 import { canonicalTag, normalizeTitle, withoutEdition } from '../shared/titles.ts';
 import type { Db } from './db.ts';
 import { COVER_KINDS, findCover, type CoverKind } from './covers.ts';
-import { catalog, copies, games } from './schema.ts';
+import { catalog, connections, copies, games } from './schema.ts';
 
 /** Public, login-free store lookups. Results go to the shared catalog. */
 
 const STEAM_FEATURES: Record<number, string> = {
-  1: 'Multiplayer', 2: 'Singleplayer', 9: 'Co-op', 20: 'MMO', 22: 'Achievements', 23: 'Cloud saves', 24: 'Split screen',
-  28: 'Controller support', 30: 'Workshop', 36: 'Online PvP', 38: 'Online co-op', 39: 'Split screen co-op', 49: 'PvP', 53: 'VR', 54: 'VR only',
+  1: tr('Multiplayer'), 2: tr('Singleplayer'), 9: tr('Co-op'), 20: tr('MMO'), 22: tr('Achievements'), 23: tr('Cloud saves'), 24: tr('Split screen'),
+  28: tr('Controller support'), 30: tr('Workshop'), 36: tr('Online PvP'), 38: tr('Online co-op'), 39: tr('Split screen co-op'), 49: tr('PvP'), 53: tr('VR'), 54: tr('VR only'),
 };
 const FEATURE_NAMES = new Set(Object.values(STEAM_FEATURES));
 /** Steam users also tag games "Singleplayer" or "Co-op". Count those as features, not genres. */
@@ -21,7 +23,7 @@ const MAX_TAGS = 12;
 let tagNames: Promise<Map<number, string>> | undefined;
 const steamTagNames = (http: Http) => (tagNames ??= http
   .json(`${STEAM_API}/IStoreService/GetTagList/v1/?language=english`)
-  .then((r) => new Map<number, string>(r.response.tags.map((t: any) => [t.tagid, t.name])))
+  .then((r) => new Map<number, string>(r.response.tags.map((x: any) => [x.tagid, x.name])))
   .catch((e) => { tagNames = undefined; throw e; }));
 
 export function parseSteamItem(i: any, names: Map<number, string>): Meta {
@@ -38,16 +40,16 @@ export function parseSteamItem(i: any, names: Map<number, string>): Meta {
     summary: i.basic_info?.short_description || undefined,
     storeUrl: `https://store.steampowered.com/app/${i.appid}/`,
     tags: [
-      ...(i.tagids ?? []).slice(0, MAX_TAGS).map((t: number) => names.get(t)).filter(Boolean).map((n: string) => canonicalTag(n)).map((name: string) => ({ name, kind: kindOf(name) })),
+      ...(i.tagids ?? []).slice(0, MAX_TAGS).map((id: number) => names.get(id)).filter(Boolean).map((n: string) => canonicalTag(n)).map((name: string) => ({ name, kind: kindOf(name) })),
       ...[...new Set(cats)].map((c) => STEAM_FEATURES[c]).filter(Boolean).map((n) => ({ name: n!, kind: 'feature' as const })),
     ],
   };
 }
 
-export async function fetchSteamMeta(http: Http, ids: string[]): Promise<Map<string, Meta>> {
+export async function fetchSteamMeta(http: Http, ids: string[], language = 'english'): Promise<Map<string, Meta>> {
   const names = await steamTagNames(http);
   const q = {
-    ids: ids.map((i) => ({ appid: Number(i) })), context: { language: 'english', country_code: 'US' },
+    ids: ids.map((i) => ({ appid: Number(i) })), context: { language, country_code: 'US' },
     data_request: { include_tag_count: 20, include_assets: true, include_basic_info: true, include_release: true },
   };
   const r = await http.json(`${STEAM_API}/IStoreBrowseService/GetItems/v1/?${new URLSearchParams({ input_json: JSON.stringify(q) })}`);
@@ -60,7 +62,7 @@ export async function fetchSteamMeta(http: Http, ids: string[]): Promise<Map<str
 export function parseGogGame(r: any): Meta {
   const e = r._embedded ?? {};
   // "properties" are GOG's tags; "tags" are its genres.
-  const tags = [...new Set([...(e.tags ?? []), ...(e.properties ?? [])].map((t: any) => canonicalTag(t.name)))].slice(0, MAX_TAGS);
+  const tags = [...new Set([...(e.tags ?? []), ...(e.properties ?? [])].map((x: any) => canonicalTag(x.name)))].slice(0, MAX_TAGS);
   const day = e.product?.globalReleaseDate ?? e.product?.gogReleaseDate;
   return {
     title: e.product?.title,
@@ -96,6 +98,32 @@ const same = (a: string, b: string) => {
   return x.includes(y) || y.includes(x);
 };
 
+/** Steam's own names for its tags in another language, by English name. */
+async function fetchTagLabels(http: Http, language: string): Promise<Record<string, string>> {
+  const names = await steamTagNames(http);
+  const r = await http.json(`${STEAM_API}/IStoreService/GetTagList/v1/?${new URLSearchParams({ language })}`);
+  const labels: Record<string, string> = {};
+  for (const x of r.response.tags) { const name = names.get(x.tagid); if (name) labels[canonicalTag(name).toLowerCase()] = x.name; }
+  return labels;
+}
+
+/** The language of Steam's data for this user: the Steam account's, else that of another store. Undefined = English. */
+export async function steamLanguageOf(db: Db, userId: string): Promise<string | undefined> {
+  const rows = await db.select({ platform: connections.platform, language: connections.language }).from(connections)
+    .where(and(eq(connections.userId, userId), isNotNull(connections.language))).orderBy(connections.createdAt);
+  const l = (rows.find((r) => r.platform === 'steam') ?? rows[0])?.language;
+  return l && l !== 'en' && steamLanguage(l) ? l : undefined;
+}
+
+/** What to show instead of a tag's English name. Tags are stored and filtered in English, so the same tag from two stores stays one. */
+export async function tagLabels(db: Db, userId: string): Promise<Record<string, string>> {
+  const l = await steamLanguageOf(db, userId);
+  const [row] = l ? await db.select({ meta: catalog.meta }).from(catalog).where(and(eq(catalog.source, 'steam-tags'), eq(catalog.id, l))) : [];
+  // Features are Longshelf's own words, so they follow the app language.
+  const features = [...FEATURE_NAMES].map((n) => [n.toLowerCase(), t(n)] as const).filter(([k, v]) => k !== v.toLowerCase());
+  return { ...row?.meta.labels, ...Object.fromEntries(features) };
+}
+
 const days = (n: number) => new Date(Date.now() - n * 86_400_000);
 
 export async function saveMeta(db: Db, source: string, rows: { id: string; title: string; meta: Meta }[]) {
@@ -123,7 +151,7 @@ export async function enrich(db: Db, http: Http, userId: string, progress: (phas
 
   const steamBatch = async (ids: { id: string; title: string }[]) => {
     for (let i = 0; i < ids.length; i += 50) {
-      progress('Getting Steam tags', i, ids.length);
+      progress(tr('Getting Steam tags'), i, ids.length);
       const chunk = ids.slice(i, i + 50);
       const got = await fetchSteamMeta(http, chunk.map((x) => x.id));
       await saveMeta(db, 'steam', chunk.map((x) => ({ id: x.id, title: got.get(x.id)?.title ?? x.title, meta: got.get(x.id)! })));
@@ -131,7 +159,7 @@ export async function enrich(db: Db, http: Http, userId: string, progress: (phas
   };
 
   const step = async (name: string, fn: () => Promise<void>) => {
-    try { await fn(); } catch (e) { warnings.push(`${name}: ${e instanceof Error ? e.message : 'failed'}`); }
+    try { await fn(); } catch (e) { warnings.push(`${t(name)}: ${e instanceof Error ? e.message : t('failed')}`); }
   };
 
   /** One bad item must not block the ones after it. Rate limits and a long run of failures do stop the step. */
@@ -144,11 +172,11 @@ export async function enrich(db: Db, http: Http, userId: string, progress: (phas
         failed++;
       }
     };
-    return Object.assign(attempt, { report: () => { if (failed) warnings.push(`${name}: ${failed} ${failed === 1 ? 'game' : 'games'} did not load. Longshelf will try again.`); } });
+    return Object.assign(attempt, { report: () => { if (failed) warnings.push(`${t(name)}: ${count(failed, '{n} game did not load. Longshelf will try again.', '{n} games did not load. Longshelf will try again.')}`); } });
   };
 
   // Also the Steam games that other platforms' titles were matched to. Rows from before software was told apart are read again.
-  await step('Steam tags', async () => {
+  await step(tr('Steam tags'), async () => {
     const matched = await db.selectDistinctOn([catalog.steamAppId], { id: catalog.steamAppId, title: catalog.title }).from(catalog)
       .innerJoin(copies, and(eq(copies.catalogSource, catalog.source), eq(copies.catalogId, catalog.id))).where(and(eq(copies.userId, userId), isNotNull(catalog.steamAppId)));
     const own = await db.selectDistinctOn([copies.catalogId], { id: copies.catalogId, title: copies.title }).from(copies).where(and(eq(copies.userId, userId), eq(copies.catalogSource, 'steam')));
@@ -158,7 +186,7 @@ export async function enrich(db: Db, http: Http, userId: string, progress: (phas
     await steamBatch([...wanted].map(([id, title]) => ({ id, title })));
   });
 
-  await step('GOG tags', async () => {
+  await step(tr('GOG tags'), async () => {
     const rows = await pending('gog');
     let done = 0;
     const attempt = tolerant('GOG tags');
@@ -167,13 +195,13 @@ export async function enrich(db: Db, http: Http, userId: string, progress: (phas
         const meta = await fetchGogMeta(http, g.id);
         await saveMeta(db, 'gog', [{ id: g.id, title: meta.title ?? g.title, meta }]);
       });
-      progress('Getting GOG tags', ++done, rows.length);
+      progress(tr('Getting GOG tags'), ++done, rows.length);
     });
     attempt.report();
   });
 
   // Epic, Humble, itch.io and imports have few or no tags of their own. Borrow Steam's by exact title.
-  await step('Matching with Steam', async () => {
+  await step(tr('Matching with Steam'), async () => {
     const rows = await db.selectDistinctOn([copies.catalogSource, copies.catalogId], {
       source: copies.catalogSource, id: copies.catalogId, title: copies.title, meta: catalog.meta,
     }).from(copies)
@@ -182,7 +210,7 @@ export async function enrich(db: Db, http: Http, userId: string, progress: (phas
         or(isNull(catalog.matchedAt), and(isNull(catalog.steamAppId), lt(catalog.matchedAt, days(30))))));
     const attempt = tolerant('Matching with Steam');
     for (const [i, row] of rows.entries()) {
-      progress('Matching with Steam', i, rows.length);
+      progress(tr('Matching with Steam'), i, rows.length);
       try {
         await attempt(async () => {
           let appId = await findOnSteam(http, row.title);
@@ -197,14 +225,32 @@ export async function enrich(db: Db, http: Http, userId: string, progress: (phas
             .onConflictDoUpdate({ target: [catalog.source, catalog.id], set: { steamAppId: appId, matchedAt: now } });
         });
       } catch (e) {
-        if (e instanceof RateLimitError) throw new Error(`Steam is limiting requests. ${rows.length - i} games are waiting for tags. Longshelf will try again.`);
+        if (e instanceof RateLimitError) throw new Error(count(rows.length - i, 'Steam is limiting requests. {n} game is waiting for tags. Longshelf will try again.', 'Steam is limiting requests. {n} games are waiting for tags. Longshelf will try again.'));
         throw e;
       }
     }
     attempt.report();
   });
 
-  await step('Covers', async () => {
+  await step(tr('Descriptions'), async () => {
+    const l = await steamLanguageOf(db, userId);
+    if (!l) return;
+    const [tags] = await db.select({ id: catalog.id }).from(catalog).where(and(eq(catalog.source, 'steam-tags'), eq(catalog.id, l), gt(catalog.fetchedAt, days(30))));
+    if (!tags) await saveMeta(db, 'steam-tags', [{ id: l, title: l, meta: { tags: [], labels: await fetchTagLabels(http, steamLanguage(l)!) } }]);
+    const used = await db.select({ own: copies.catalogId, source: copies.catalogSource, matched: catalog.steamAppId, title: copies.title }).from(copies)
+      .leftJoin(catalog, and(eq(catalog.source, copies.catalogSource), eq(catalog.id, copies.catalogId))).where(eq(copies.userId, userId));
+    const wanted = new Map(used.flatMap((x) => { const id = x.source === 'steam' ? x.own : x.matched; return id ? [[id, x.title] as const] : []; }));
+    for (const f of await db.select({ id: catalog.id }).from(catalog).where(and(eq(catalog.source, `steam@${l}`), gt(catalog.fetchedAt, days(30))))) wanted.delete(f.id);
+    const ids = [...wanted];
+    for (let i = 0; i < ids.length; i += 50) {
+      progress(tr('Getting descriptions'), i, ids.length);
+      const chunk = ids.slice(i, i + 50);
+      const got = await fetchSteamMeta(http, chunk.map(([id]) => id), steamLanguage(l)!);
+      await saveMeta(db, `steam@${l}`, chunk.map(([id, title]) => { const m = got.get(id); return { id, title, meta: { title: m?.title, summary: m?.summary, tags: [] } }; }));
+    }
+  });
+
+  await step(tr('Covers'), async () => {
     // The user may have moved an entry, so go by the section it is listed under.
     const kind = sql<CoverKind>`coalesce(${games.category}, ${copies.category})`;
     const rows = await db.selectDistinctOn([kind, copies.normTitle], { kind, id: copies.normTitle, title: copies.title }).from(copies)
@@ -219,11 +265,11 @@ export async function enrich(db: Db, http: Http, userId: string, progress: (phas
     const attempt = tolerant('Covers');
     for (const [i, row] of rows.entries()) {
       if (waiting()) return;
-      progress('Finding covers', i, rows.length);
+      progress(tr('Finding covers'), i, rows.length);
       try {
         await attempt(async () => { await saveMeta(db, row.kind, [{ id: row.id, title: row.title, meta: (await findCover(http, row.kind, row.title, steam)) ?? { tags: [] } }]); });
       } catch (e) {
-        if (e instanceof RateLimitError) throw new Error(`The cover services are limiting requests. ${rows.length - i} covers are waiting. Longshelf will try again.`);
+        if (e instanceof RateLimitError) throw new Error(count(rows.length - i, 'The cover services are limiting requests. {n} cover is waiting. Longshelf will try again.', 'The cover services are limiting requests. {n} covers are waiting. Longshelf will try again.'));
         throw e;
       }
       if (i < rows.length - 1) await new Promise((r) => setTimeout(r, coverDelay));

@@ -1,5 +1,6 @@
 import type { Meta } from '../connectors/types.ts';
 import { RateLimitError, UpstreamError, type Http } from '../connectors/http.ts';
+import { t } from '../shared/i18n.ts';
 import { normalizeTitle } from '../shared/titles.ts';
 
 /**
@@ -48,8 +49,8 @@ const yearOf = (d: unknown) => { const y = new Date(String(d)).getUTCFullYear();
 async function apple(http: Http, entity: string, term: string): Promise<any[]> {
   const r = await http.text(`https://itunes.apple.com/search?${new URLSearchParams({ term: term.slice(0, 150), entity, limit: '10', country: 'US' })}`);
   // Apple answers 403 when there were too many requests.
-  if (r.status === 403) throw new RateLimitError('Apple is limiting requests.');
-  if (r.status !== 200) throw new UpstreamError(`Apple returned HTTP ${r.status}.`);
+  if (r.status === 403) throw new RateLimitError(t('{host} is limiting requests. Try again in a few minutes.', { host: 'Apple' }));
+  if (r.status !== 200) throw new UpstreamError(t('{host} returned HTTP {status}.', { host: 'Apple', status: String(r.status) }));
   return (JSON.parse(r.body).results ?? []).filter((x: any) => x.artworkUrl100);
 }
 const appleTitle = (x: any) => String(x.trackName ?? x.collectionName ?? '');

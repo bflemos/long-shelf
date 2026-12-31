@@ -98,12 +98,13 @@ describe('epic', () => {
     let dead = false;
     const { http, calls } = fakeHttp(({ url, init }) => {
       if (url.pathname.endsWith('/token')) return dead ? { status: 400, body: { errorCode: 'errors.com.epicgames.account.auth_token.invalid_refresh_token' } } : { body: { access_token: 'new', refresh_token: 'r2', expires_at: '2099-01-01T00:00:00Z' } };
+      if (url.pathname.endsWith('/oauth/verify')) return { body: {} };
       return (init.headers as any).authorization === 'bearer new' ? { body: { records: [], responseMetadata: {} } } : { status: 401, body: {} };
     });
     const { ctx, saved } = context(http);
     await epic.fetchLibrary({ accessToken: 'old', refreshToken: 'r', expiresAt: 9e15 }, ctx);
     expect(saved).toHaveLength(1);
-    expect(calls).toHaveLength(3);
+    expect(calls.filter((c) => !c.url.pathname.endsWith('/verify'))).toHaveLength(3);
     dead = true;
     await expect(epic.fetchLibrary({ accessToken: 'old', refreshToken: 'r', expiresAt: 0 }, ctx)).rejects.toThrow('Your Epic login has expired');
   });

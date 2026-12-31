@@ -1,11 +1,14 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { call, isBusy, useAction, useConnections, useLibrary } from './api.ts';
+import { t } from '../shared/i18n.ts';
 import { countOf, type Platform } from '../shared/types.ts';
 import { cleared, counts, filterGames, fromQuery, isNarrowed, SORTS, sortGames, toQuery, type Filters, type Sort } from './filters.ts';
 import { Sidebar } from './Sidebar.tsx';
 import { Shelf } from './Shelf.tsx';
 import { Detail } from './Detail.tsx';
-import { ConnectPlatform, Sources } from './Sources.tsx';
+import { ConnectPlatform, LoginBar, Sources } from './Sources.tsx';
+import { Settings } from './Settings.tsx';
+import { UpdateBar } from './Updates.tsx';
 import { AddGames } from './AddGames.tsx';
 import { BulkBar } from './BulkBar.tsx';
 import { Duplicates } from './Duplicates.tsx';
@@ -45,7 +48,7 @@ export function App() {
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [panel, setPanel] = useState<'sources' | 'add' | 'duplicates' | 'connect' | null>(null);
+  const [panel, setPanel] = useState<'sources' | 'add' | 'duplicates' | 'connect' | 'settings' | null>(null);
   const [connecting, setConnecting] = useState<Platform | null>(null);
   const connect = (p: Platform | null) => { setConnecting(p); setPanel('connect'); };
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -89,60 +92,64 @@ export function App() {
         <h1>Longshelf</h1>
         <label className="search">
           <Icon name="search" />
-          <span className="sr">Search your games</span>
-          <input ref={search} type="search" value={filters.q} placeholder="Search title or developer" onChange={(e) => update({ q: e.target.value })} />
+          <span className="sr">{t('Search your games')}</span>
+          <input ref={search} type="search" value={filters.q} placeholder={t('Search title or developer')} onChange={(e) => update({ q: e.target.value })} />
           <kbd>/</kbd>
         </label>
         <div className="top-actions">
-          <button className="only-narrow" onClick={() => setFiltersOpen((v) => !v)} aria-expanded={filtersOpen}><Icon name="filter" />Filters</button>
-          <button onClick={() => setPanel('add')}><Icon name="plus" /><span>Add<span className="wide-only"> games</span></span></button>
+          <button className="only-narrow" onClick={() => setFiltersOpen((v) => !v)} aria-expanded={filtersOpen}><Icon name="filter" />{t('Filters')}</button>
+          <button onClick={() => setPanel('add')}><Icon name="plus" /><span className="wide-only">{t('Add games')}</span><span className="only-narrow">{t('Add')}</span></button>
           <button onClick={() => setPanel('sources')}>
-            <Icon name="sync" />Sources{needsLogin > 0 && <span className="badge" title="Needs attention">{needsLogin}</span>}
+            <Icon name="sync" />{t('Sources')}{needsLogin > 0 && <span className="badge" title={t('Needs attention')}>{needsLogin}</span>}
           </button>
+          <button className="gear" aria-label={t('Settings')} title={t('Settings')} onClick={() => setPanel('settings')}><Icon name="gear" /></button>
         </div>
       </header>
 
       {!isEmpty && games && <Sidebar all={games} games={section} distinct={library.data!.distinct} facets={facets} filters={filters} update={update} open={filtersOpen} onClose={() => setFiltersOpen(false)} onDuplicates={() => setPanel('duplicates')} onConnect={() => connect(null)} />}
 
       <main className={isEmpty ? 'full' : ''}>
+        <UpdateBar />
+        <LoginBar onSignIn={connect} />
         {library.error ? (
-          <div className="empty"><h2>Your library did not load</h2><p>{errorText(library.error)}</p><button className="primary" onClick={() => void refetch()}>Try again</button></div>
-        ) : !games ? <div className="empty" aria-busy="true"><p>Loading your library…</p></div> : isEmpty ? (
+          <div className="empty"><h2>{t('Your library did not load')}</h2><p>{errorText(library.error)}</p><button className="primary" onClick={() => void refetch()}>{t('Try again')}</button></div>
+        ) : !games ? <div className="empty" aria-busy="true"><p>{t('Loading your library…')}</p></div> : isEmpty ? (
           <div className="empty">
-            <h2>{running ? 'Reading your library…' : 'Put every game you own on one shelf'}</h2>
-            <p>{running ? 'Games appear here as soon as the first platform answers.' : 'Connect Steam, Epic, GOG, Humble or itch.io. Longshelf only reads your library. It never changes anything on a platform.'}</p>
-            {!running && <div className="row"><button className="primary" onClick={() => connect(null)}>Connect a platform</button><button disabled={demo.isPending} onClick={() => demo.mutate()}>Look around with demo games</button></div>}
+            <h2>{running ? t('Reading your library…') : t('Put every game you own on one shelf')}</h2>
+            <p>{running ? t('Games appear here as soon as the first platform answers.') : t('Connect Steam, Epic, GOG, Humble or itch.io. Longshelf only reads your library. It never changes anything on a platform.')}</p>
+            {!running && <div className="row"><button className="primary" onClick={() => connect(null)}>{t('Connect a platform')}</button><button disabled={demo.isPending} onClick={() => demo.mutate()}>{t('Look around with demo games')}</button></div>}
             {demo.error && <p className="error">{errorText(demo.error)}</p>}
           </div>
         ) : (
           <>
-            {isDemo && <div className="demo-bar">These are demo games. They go away when you connect a platform. <button className="link" onClick={() => connect(null)}>Connect a platform</button></div>}
+            {isDemo && <div className="demo-bar">{t('These are demo games. They go away when you connect a platform.')} <button className="link" onClick={() => connect(null)}>{t('Connect a platform')}</button></div>}
             <div className="toolbar">
-              <p className="count" aria-live="polite"><strong>{shown.length.toLocaleString('en')}</strong> {countOf(shown.length, filters.type)}</p>
-              {filtering && <button className="link" onClick={() => update(cleared(filters))}>Clear filters</button>}
-              {running && <p className="progress"><span className="spinner" />{running.phase}{running.total ? ` ${running.done} of ${running.total}` : ''}</p>}
+              <p className="count" aria-live="polite"><strong>{countOf(shown.length, filters.type)}</strong></p>
+              {filtering && <button className="link" onClick={() => update(cleared(filters))}>{t('Clear filters')}</button>}
+              {running && <p className="progress"><span className="spinner" />{running.phase}{running.total ? ` ${t('{done} of {total}', { done: running.done, total: running.total })}` : ''}</p>}
               <span className="grow" />
-              <button disabled={!shown.length} aria-label="Pick one" title="Open a random entry from this list" onClick={() => setOpenId(shown[Math.floor(Math.random() * shown.length)]!.id)}><Icon name="dice" /><span className="wide-only">Pick one</span></button>
-              <label className="select"><span className="sr">Sort by</span>
-                <select value={filters.sort} onChange={(e) => update({ sort: e.target.value as Sort })}>{Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+              <button disabled={!shown.length} aria-label={t('Pick one')} title={t('Open a random entry from this list')} onClick={() => setOpenId(shown[Math.floor(Math.random() * shown.length)]!.id)}><Icon name="dice" /><span className="wide-only">{t('Pick one')}</span></button>
+              <label className="select"><span className="sr">{t('Sort by')}</span>
+                <select value={filters.sort} onChange={(e) => update({ sort: e.target.value as Sort })}>{Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</select>
               </label>
-              <div className="seg" role="group" aria-label="Layout">
-                <button aria-pressed={filters.view === 'grid'} aria-label="Covers" onClick={() => update({ view: 'grid' })}><Icon name="grid" /></button>
-                <button aria-pressed={filters.view === 'list'} aria-label="List" onClick={() => update({ view: 'list' })}><Icon name="list" /></button>
+              <div className="seg" role="group" aria-label={t('Layout')}>
+                <button aria-pressed={filters.view === 'grid'} aria-label={t('Covers')} onClick={() => update({ view: 'grid' })}><Icon name="grid" /></button>
+                <button aria-pressed={filters.view === 'list'} aria-label={t('List')} onClick={() => update({ view: 'list' })}><Icon name="list" /></button>
               </div>
             </div>
             {shown.length ? <Shelf games={shown} view={filters.view} openId={openId} selected={selected} onOpen={setOpenId} onToggle={toggle} resetKey={toQuery(deferred)} /> : (
-              <div className="empty small"><h2>Nothing here matches</h2><p>Try fewer filters or another search.</p><button onClick={() => update(cleared(filters))}>Clear filters</button></div>
+              <div className="empty small"><h2>{t('Nothing here matches')}</h2><p>{t('Try fewer filters or another search.')}</p><button onClick={() => update(cleared(filters))}>{t('Clear filters')}</button></div>
             )}
           </>
         )}
       </main>
 
       {open && <Detail key={open.id} game={open} onClose={close} onOpen={setOpenId} onTag={(tag) => update({ tags: [...new Set([...filters.tags, tag])] })} />}
-      <p className="sr" role="status">{busy ? 'Syncing.' : ''}</p>
-      <div className="notices" role="alert">{notices.map((n) => <div key={n.id}>{n.text}{n.retry && <button onClick={() => { dismiss(n.id); n.retry!(); }}>Try again</button>}<button className="icon" aria-label="Dismiss" onClick={() => dismiss(n.id)}><Icon name="x" /></button></div>)}</div>
+      <p className="sr" role="status">{busy ? t('Syncing.') : ''}</p>
+      <div className="notices" role="alert">{notices.map((n) => <div key={n.id}>{n.text}{n.retry && <button onClick={() => { dismiss(n.id); n.retry!(); }}>{t('Try again')}</button>}<button className="icon" aria-label={t('Dismiss')} onClick={() => dismiss(n.id)}><Icon name="x" /></button></div>)}</div>
       {selected.size > 0 && games && <BulkBar games={games} selected={selected} shown={shown} setSelected={setSelected} />}
       {panel === 'sources' && <Sources onClose={() => setPanel(null)} onAdd={() => setPanel('add')} />}
+      {panel === 'settings' && <Settings onClose={() => setPanel(null)} />}
       {panel === 'add' && <AddGames onClose={() => setPanel(null)} onConnect={connect} />}
       {panel === 'connect' && <ConnectPlatform initial={connecting} onClose={() => setPanel(null)} onDone={() => setPanel('sources')} onAdd={() => setPanel('add')} />}
       {panel === 'duplicates' && games && <Duplicates games={section} distinct={library.data!.distinct} onClose={() => setPanel(null)} />}

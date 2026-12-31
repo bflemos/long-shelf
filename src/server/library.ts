@@ -1,10 +1,11 @@
 import { and, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
 import type { LibraryItem, Meta } from '../connectors/types.ts';
 import { PLATFORM_LABEL, isApp, kindOfTitle, type Category, type GameDto, type Platform, type Status, type TagKind } from '../shared/types.ts';
+import { t, tr } from '../shared/i18n.ts';
 import { canonicalTag, looseTitle, normalizeTitle } from '../shared/titles.ts';
 import type { Db } from './db.ts';
 import { COVER_KINDS } from './covers.ts';
-import { saveMeta } from './metadata.ts';
+import { saveMeta, steamLanguageOf } from './metadata.ts';
 import { catalog, connections, copies, customCovers, distinctTitles, games, gameTags } from './schema.ts';
 
 export class NotFound extends Error {}
@@ -27,14 +28,18 @@ export interface ApplyOptions {
   unsure?: string[];
   /** How many games the last doubtful read returned. The same number again is believed. */
   lastDoubt?: number | null;
+  /** The language of `local` in the items. */
+  language?: string;
 }
+
+const plain = (title: string) => title.replace(/[™®©]/g, '').trim();
 
 /**
  * Writes one platform's library. Only touches copies, never user edits.
  * A new copy joins an existing game when the title matches on another platform; existing
  * copies never move, so manual merges and splits survive every sync.
  */
-export async function applyLibrary(db: Db, conn: { id: string; userId: string; platform: Platform; kind: string }, fetched: LibraryItem[], { complete, unsure = [], lastDoubt = null }: ApplyOptions): Promise<ApplyResult> {
+export async function applyLibrary(db: Db, conn: { id: string; userId: string; platform: Platform; kind: string }, fetched: LibraryItem[], { complete, unsure = [], lastDoubt = null, language }: ApplyOptions): Promise<ApplyResult> {
   const byId = new Map(fetched.filter((i) => !i.meta?.excluded).map((i) => [i.externalId, i]));
   const items = [...byId.values()];
   const own = conn.kind !== 'import';
@@ -42,6 +47,9 @@ export async function applyLibrary(db: Db, conn: { id: string; userId: string; p
 
   const withMeta = fetched.filter((i) => i.meta && !i.metaCached && own && ['epic', 'itch'].includes(conn.platform));
   await saveMeta(db, conn.platform, withMeta.map((i) => ({ id: i.externalId, title: i.title, meta: i.meta! })));
+
+  const local = fetched.filter((i) => i.local && !i.localCached);
+  if (language) await saveMeta(db, `${conn.platform}@${language}`, local.map((i) => ({ id: i.externalId, title: i.title, meta: i.local! })));
 
   return db.transaction(async (tx) => {
     // Two first syncs ending together would not see each other's games and add them twice.
@@ -57,7 +65,7 @@ export async function applyLibrary(db: Db, conn: { id: string; userId: string; p
     if (markMissing && gone.length > active.length / 2 && (active.length >= 20 || items.length === 0) && lastDoubt !== items.length) {
       markMissing = false;
       doubtful = items.length;
-      warnings.push(`${PLATFORM_LABEL[conn.platform]} returned ${items.length} games instead of ${active.length}. That looks like a fault, so nothing was marked as gone. If it is right, sync again.`);
+      warnings.push(t('{store} returned {n} games instead of {before}. That looks like a fault, so nothing was marked as gone. If it is right, sync again.', { store: PLATFORM_LABEL[conn.platform], n: items.length, before: active.length }));
     }
 
     type Slot = { gameId: string; platform: Platform; externalId: string; strict: boolean };
@@ -92,7 +100,7 @@ export async function applyLibrary(db: Db, conn: { id: string; userId: string; p
       }
       if (!gameId) {
         gameId = crypto.randomUUID();
-        newGames.push({ id: gameId, userId: conn.userId, title: item.title.replace(/[™®©]/g, '').trim() });
+        newGames.push({ id: gameId, userId: conn.userId, title: plain(item.title) });
       }
       remember(slot, { gameId, platform, externalId: item.externalId, strict });
       newCopies.push({
@@ -116,12 +124,13 @@ export async function applyLibrary(db: Db, conn: { id: string; userId: string; p
   });
 }
 
-export async function getLibrary(db: Db, userId: string): Promise<GameDto[]> {
+/** `original` gives every title in English, as it is stored. A file that is read back in needs that to find its games. */
+export async function getLibrary(db: Db, userId: string, { original = false } = {}): Promise<GameDto[]> {
   const [gameRows, copyRows, tagRows, conns, coverRows] = await Promise.all([
     db.select().from(games).where(eq(games.userId, userId)),
     db.select().from(copies).where(eq(copies.userId, userId)),
     db.select({ gameId: gameTags.gameId, name: gameTags.name, mode: gameTags.mode }).from(gameTags).innerJoin(games, eq(games.id, gameTags.gameId)).where(eq(games.userId, userId)),
-    db.select({ id: connections.id, name: connections.accountName, kind: connections.kind }).from(connections).where(eq(connections.userId, userId)),
+    db.select({ id: connections.id, name: connections.accountName, kind: connections.kind, platform: connections.platform, language: connections.language }).from(connections).where(eq(connections.userId, userId)),
     db.select({ gameId: customCovers.gameId, url: customCovers.url, updatedAt: customCovers.updatedAt }).from(customCovers).innerJoin(games, eq(games.id, customCovers.gameId)).where(eq(games.userId, userId)),
   ]);
   // The time in the address makes browsers fetch a replaced image again.
@@ -138,6 +147,19 @@ export async function getLibrary(db: Db, userId: string): Promise<GameDto[]> {
   const covers = await db.selectDistinct({ source: catalog.source, id: catalog.id, meta: catalog.meta, steamAppId: catalog.steamAppId })
     .from(catalog).innerJoin(copies, eq(copies.normTitle, catalog.id)).where(and(eq(copies.userId, userId), inArray(catalog.source, [...COVER_KINDS])));
   for (const r of covers) meta.set(`${r.source}:${r.id}`, r);
+
+  // Titles and summaries in the language of the store account, where that is not English.
+  const steamIn = original ? undefined : await steamLanguageOf(db, userId);
+  const languages = new Map<string, string>(original ? [] : conns.filter((c) => c.language && c.language !== 'en').map((c) => [c.id, c.language!]));
+  const local = new Map<string, Meta>();
+  const localSources = [...new Set([...(steamIn ? [`steam@${steamIn}`] : []), ...conns.filter((c) => languages.has(c.id)).map((c) => `${c.platform}@${c.language}`)])];
+  const usedIds = localSources.length ? [...new Set([...meta.values()].filter((r) => ['steam', 'epic'].includes(r.source)).map((r) => r.id))] : [];
+  for (const c of chunks(usedIds)) {
+    for (const r of await db.select({ source: catalog.source, id: catalog.id, meta: catalog.meta }).from(catalog).where(and(inArray(catalog.source, localSources), inArray(catalog.id, c)))) local.set(`${r.source}:${r.id}`, r.meta);
+  }
+  const localOf = (source: string, id: string, l: string | undefined) => (l ? local.get(`${source}@${l}:${id}`) : undefined);
+  const localCopy = (c: (typeof copyRows)[number]) => localOf(c.catalogSource, c.catalogId, c.catalogSource === 'steam' ? steamIn : languages.get(c.connectionId));
+  const withLocal = (m: Meta, l: Meta | undefined): Meta => (l?.summary ? { ...m, summary: l.summary } : m);
 
   const account = new Map(conns.map((c) => [c.id, c]));
   const copiesOf = Map.groupBy(copyRows, (c) => c.gameId);
@@ -157,16 +179,16 @@ export async function getLibrary(db: Db, userId: string): Promise<GameDto[]> {
     if (!isApp(category)) {
       for (const norm of new Set(own.map((c) => c.normTitle))) {
         const found = meta.get(`${category}:${norm}`);
-        if (found) metas.push({ from: 'public catalogs', meta: found.meta });
+        if (found) metas.push({ from: tr('public catalogs'), meta: found.meta });
       }
     }
     for (const c of own) {
       const row = meta.get(`${c.catalogSource}:${c.catalogId}`);
       // Moved out of the games by the user: tags borrowed by title belong to some game.
       if (!row || (!isApp(category) && c.catalogSource === 'title')) continue;
-      metas.push({ from: PLATFORM_LABEL[c.platform], meta: row.meta });
+      metas.push({ from: PLATFORM_LABEL[c.platform], meta: withLocal(row.meta, localCopy(c)) });
       const steam = row.steamAppId ? meta.get(`steam:${row.steamAppId}`) : undefined;
-      if (steam) metas.push({ from: 'Steam', meta: steam.meta });
+      if (steam) metas.push({ from: 'Steam', meta: withLocal(steam.meta, localOf('steam', row.steamAppId!, steamIn)) });
     }
     const pick = <K extends keyof Meta>(k: K): Meta[K] | null => {
       const steamFirst = [...metas].sort((a, b) => Number(b.from === 'Steam') - Number(a.from === 'Steam'));
@@ -178,7 +200,7 @@ export async function getLibrary(db: Db, userId: string): Promise<GameDto[]> {
     const imported = new Set(metas.flatMap((m) => m.meta.tags.map((t) => t.name.toLowerCase())));
     const bought = own.map((c) => c.acquiredAt?.getTime()).filter((x): x is number => x !== undefined);
     const tags = new Map<string, { name: string; kind: TagKind; from: string }>();
-    for (const t of edits) if (t.mode === 'add') tags.set(t.name.toLowerCase(), { name: t.name, kind: 'mine', from: 'You' });
+    for (const x of edits) if (x.mode === 'add') tags.set(x.name.toLowerCase(), { name: x.name, kind: 'mine', from: tr('You') });
     for (const m of metas) for (const t of m.meta.tags) {
       const key = t.name.toLowerCase();
       if (!tags.has(key) && !removed.has(key)) tags.set(key, { ...t, from: m.from });
@@ -188,13 +210,15 @@ export async function getLibrary(db: Db, userId: string): Promise<GameDto[]> {
     const real = new Set(own.filter((c) => account.get(c.connectionId)?.kind !== 'import').map((c) => c.platform));
     const played = own.filter((c) => account.get(c.connectionId)?.kind !== 'import' || !real.has(c.platform)).map((c) => c.playtimeMin).filter((x): x is number => x !== null);
     const last = own.map((c) => c.lastPlayedAt).filter((x): x is Date => x !== null).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+    // A title the user typed stays. Only one that still is the store's own gets the store's translation.
+    const source = own.find((c) => plain(c.title) === g.title && localCopy(c)?.title);
     return {
-      id: g.id, title: g.title, category, cover: chosenCover.get(g.id) ?? pick('cover') as string | null, coverChosen: chosenCover.has(g.id), year: pick('year') as number | null, developer: pick('developer') as string | null, summary: pick('summary') as string | null,
+      id: g.id, title: source ? plain(localCopy(source)!.title!) : g.title, category, cover: chosenCover.get(g.id) ?? pick('cover') as string | null, coverChosen: chosenCover.has(g.id), year: pick('year') as number | null, developer: pick('developer') as string | null, summary: pick('summary') as string | null,
       status: g.status ?? (played.some((m) => m > 0) || last ? 'played' : 'unplayed'), statusChosen: g.status !== null, favorite: g.favorite, hidden: g.hidden, notes: g.notes, addedAt: (bought.length ? new Date(Math.min(...bought)) : g.createdAt).toISOString(),
       playtimeMin: played.length ? played.reduce((a, b) => a + b, 0) : null, lastPlayedAt: iso(last),
       tags: [...tags.values()], removedTags: edits.filter((t) => t.mode === 'hide' && imported.has(t.name.toLowerCase())).map((t) => t.name),
       copies: own.map((c) => ({
-        id: c.id, platform: c.platform, account: account.get(c.connectionId)?.name ?? '', title: c.title, storeUrl: c.storeUrl, playtimeMin: c.playtimeMin,
+        id: c.id, platform: c.platform, account: account.get(c.connectionId)?.name ?? '', title: localCopy(c)?.title ?? c.title, storeUrl: c.storeUrl, playtimeMin: c.playtimeMin,
         lastPlayedAt: iso(c.lastPlayedAt), acquiredAt: iso(c.acquiredAt), kind: c.kind, missingSince: iso(c.missingSince), manual: account.get(c.connectionId)?.kind === 'import',
       })),
     };
@@ -204,7 +228,7 @@ export async function getLibrary(db: Db, userId: string): Promise<GameDto[]> {
 /** Keeps only ids that belong to this user. Every write goes through here. */
 async function owned(db: Db, userId: string, ids: string[]): Promise<string[]> {
   const rows = (await Promise.all(chunks([...new Set(ids)]).map((c) => db.select({ id: games.id }).from(games).where(and(eq(games.userId, userId), inArray(games.id, c)))))).flat();
-  if (!rows.length) throw new NotFound('Game not found.');
+  if (!rows.length) throw new NotFound(t('Game not found.'));
   return rows.map((r) => r.id);
 }
 
@@ -245,10 +269,10 @@ export async function setCover(db: Db, userId: string, gameId: string, cover: { 
   if ('url' in cover) row = { url: cover.url, image: null, mime: null };
   else {
     const bytes = Buffer.from(cover.image.replace(/^data:[^,]*,/, ''), 'base64');
-    if (bytes.length > 3 * 1024 * 1024) throw new Invalid('That image is larger than 3 MB.');
+    if (bytes.length > 3 * 1024 * 1024) throw new Invalid(t('That image is larger than 3 MB.'));
     // The type comes from the bytes, not from what the sender says. SVG can hold scripts, so it is not accepted.
     const mime = IMAGE_TYPES.find(([, is]) => is(bytes))?.[0];
-    if (!mime) throw new Invalid('Use a JPG, PNG or WebP image.');
+    if (!mime) throw new Invalid(t('Use a JPG, PNG or WebP image.'));
     row = { url: null, image: bytes.toString('base64'), mime };
   }
   const values = { ...row, updatedAt: new Date() };
@@ -257,20 +281,20 @@ export async function setCover(db: Db, userId: string, gameId: string, cover: { 
 
 export async function readCover(db: Db, userId: string, gameId: string): Promise<{ mime: string; bytes: Buffer }> {
   const [r] = await db.select({ image: customCovers.image, mime: customCovers.mime }).from(customCovers).innerJoin(games, eq(games.id, customCovers.gameId)).where(and(eq(customCovers.gameId, gameId), eq(games.userId, userId)));
-  if (!r?.image || !r.mime) throw new NotFound('Cover not found.');
+  if (!r?.image || !r.mime) throw new NotFound(t('Cover not found.'));
   return { mime: r.mime, bytes: Buffer.from(r.image, 'base64') };
 }
 
 /** Moves every copy and user edit of the other games into the target. */
 export async function mergeGames(db: Db, userId: string, targetId: string, otherIds: string[]): Promise<void> {
   const mine = await owned(db, userId, [targetId, ...otherIds]);
-  if (!mine.includes(targetId)) throw new NotFound('Game not found.');
+  if (!mine.includes(targetId)) throw new NotFound(t('Game not found.'));
   const others = mine.filter((i) => i !== targetId);
-  if (!others.length) throw new Invalid('Pick at least two games to merge.');
+  if (!others.length) throw new Invalid(t('Pick at least two games to merge.'));
   await db.transaction(async (tx) => {
     const rows = await tx.select().from(games).where(inArray(games.id, [targetId, ...others]));
     const target = rows.find((r) => r.id === targetId);
-    if (!target) throw new NotFound('Game not found.');
+    if (!target) throw new NotFound(t('Game not found.'));
     const rest = rows.filter((r) => r.id !== targetId);
     await tx.update(copies).set({ gameId: targetId }).where(inArray(copies.gameId, others));
     const tags = await tx.select().from(gameTags).where(inArray(gameTags.gameId, others));
@@ -292,9 +316,9 @@ export async function mergeGames(db: Db, userId: string, targetId: string, other
 export async function splitCopy(db: Db, userId: string, copyId: string): Promise<string> {
   return db.transaction(async (tx) => {
     const [copy] = await tx.select().from(copies).where(and(eq(copies.id, copyId), eq(copies.userId, userId)));
-    if (!copy) throw new NotFound('Copy not found.');
+    if (!copy) throw new NotFound(t('Copy not found.'));
     const siblings = await tx.select({ id: copies.id }).from(copies).where(eq(copies.gameId, copy.gameId));
-    if (siblings.length < 2) throw new Invalid('This game has only one copy.');
+    if (siblings.length < 2) throw new Invalid(t('This game has only one copy.'));
     const id = crypto.randomUUID();
     await tx.insert(games).values({ id, userId, title: copy.title });
     await tx.update(copies).set({ gameId: id }).where(eq(copies.id, copyId));

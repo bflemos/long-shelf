@@ -6,14 +6,19 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { z } from 'zod';
 import { connectors } from '../connectors/index.ts';
 import { AuthError, UpstreamError } from '../connectors/http.ts';
+import { LANGUAGES, t, tr, type Language } from '../shared/i18n.ts';
 import { normalizeTitle } from '../shared/titles.ts';
-import { CATEGORIES, PLATFORMS, STATUSES, type ConnectorDto, type Platform } from '../shared/types.ts';
+import { CATEGORIES, PLATFORMS, STATUSES, type SettingsDto, type ConnectorDto, type Platform } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import { demoLibraries } from './demo.ts';
 import { csvCell, parseImport, type ImportItem, importId } from './importer.ts';
 import { applyLibrary, dropEmptyGames, getLibrary, Invalid, mergeGames, NotFound, readCover, setCover, splitCopy, updateGames } from './library.ts';
 import { connections, copies, distinctTitles, games, savedViews } from './schema.ts';
+import { tagLabels } from './metadata.ts';
+import type { Settings } from './settings.ts';
+import type { SignIn } from './signin.ts';
 import type { SyncService } from './sync.ts';
+import type { Updater } from './updater.ts';
 
 const tagList = z.array(z.string().trim().min(1).max(60)).max(50).optional();
 const patchSchema = z.strictObject({
@@ -32,13 +37,16 @@ export interface AppOptions {
   /** Host headers to accept. Stops other sites from reaching this server through DNS tricks. */
   allowedHosts: string[];
   webDir?: string;
+  updater?: Updater;
+  signIn?: SignIn;
+  settings?: Settings;
 }
 
-export function createApp({ db, sync, userId: localUser, allowedHosts, webDir }: AppOptions) {
+export function createApp({ db, sync, userId: localUser, allowedHosts, webDir, updater, signIn, settings }: AppOptions) {
   const app = new Hono<{ Variables: { userId: string } }>();
 
   app.use(async (c, next) => {
-    if (!allowedHosts.includes(c.req.header('host') ?? '')) return c.json({ error: 'Unknown host.' }, 403);
+    if (!allowedHosts.includes(c.req.header('host') ?? '')) return c.json({ error: t('Unknown host.') }, 403);
     await next();
     c.header('x-content-type-options', 'nosniff');
     c.header('referrer-policy', 'no-referrer');
@@ -47,10 +55,10 @@ export function createApp({ db, sync, userId: localUser, allowedHosts, webDir }:
   app.use(compress());
 
   const api = new Hono<{ Variables: { userId: string } }>();
-  api.use(bodyLimit({ maxSize: 10 * 1024 * 1024, onError: (c) => c.json({ error: 'That file is larger than 10 MB.' }, 413) }));
+  api.use(bodyLimit({ maxSize: 10 * 1024 * 1024, onError: (c) => c.json({ error: t('That file is larger than 10 MB.') }, 413) }));
   api.use(async (c, next) => {
     // Other sites cannot send a custom header without a CORS preflight, which this server never allows.
-    if (c.req.method !== 'GET' && c.req.header('x-longshelf') !== '1') return c.json({ error: 'Missing request header.' }, 403);
+    if (c.req.method !== 'GET' && c.req.header('x-longshelf') !== '1') return c.json({ error: t('Missing request header.') }, 403);
     // The one place that decides who is asking. Multi-user: read a session here.
     c.set('userId', localUser);
     c.header('cache-control', 'no-store');
@@ -59,12 +67,13 @@ export function createApp({ db, sync, userId: localUser, allowedHosts, webDir }:
 
   const body = async <T extends z.ZodType>(c: { req: { json(): Promise<unknown> } }, schema: T): Promise<z.infer<T>> => {
     const r = schema.safeParse(await c.req.json().catch(() => null));
-    if (!r.success) throw new Invalid(`Invalid request: ${r.error.issues[0]?.path.join('.') || 'body'} ${r.error.issues[0]?.message ?? ''}`.trim());
+    if (!r.success) throw new Invalid(t('Invalid request: {details}', { details: `${r.error.issues[0]?.path.join('.') || 'body'} ${r.error.issues[0]?.message ?? ''}`.trim() }));
     return r.data;
   };
 
   api.get('/library', async (c) => c.json({
     games: await getLibrary(db, c.get('userId')),
+    tagLabels: await tagLabels(db, c.get('userId')),
     distinct: (await db.select({ key: distinctTitles.key }).from(distinctTitles).where(eq(distinctTitles.userId, c.get('userId')))).map((d) => d.key),
   }));
   api.post('/duplicates/dismiss', async (c) => {
@@ -102,7 +111,7 @@ export function createApp({ db, sync, userId: localUser, allowedHosts, webDir }:
 
   /** Imports and hand-added games share one "import" source. */
   const importInto = async (userId: string, items: ImportItem[]) => {
-    const [conn] = await db.insert(connections).values({ userId, platform: 'other', kind: 'import', accountId: 'import', accountName: 'Added by you' })
+    const [conn] = await db.insert(connections).values({ userId, platform: 'other', kind: 'import', accountId: 'import', accountName: tr('Added by you') })
       .onConflictDoUpdate({ target: [connections.userId, connections.platform, connections.kind, connections.accountId], set: { accountName: 'Added by you' } }).returning();
     // A game you already have on that platform needs no second copy, only the edits from the file.
     const gameOf = new Map<string, string>();
@@ -132,7 +141,7 @@ export function createApp({ db, sync, userId: localUser, allowedHosts, webDir }:
   api.post('/import', async (c) => {
     const b = await body(c, z.strictObject({ text: z.string() }));
     const { items, skipped } = parseImport(b.text);
-    if (!items.length) throw new Invalid('No games found in that file.');
+    if (!items.length) throw new Invalid(t('No games found in that file.'));
     const { added } = await importInto(c.get('userId'), items);
     return c.json({ added, already: items.length - added, skipped });
   });
@@ -140,34 +149,47 @@ export function createApp({ db, sync, userId: localUser, allowedHosts, webDir }:
     const uid = c.get('userId');
     const [row] = await db.select({ id: copies.id, kind: connections.kind, missing: copies.missingSince }).from(copies)
       .innerJoin(connections, eq(connections.id, copies.connectionId)).where(and(eq(copies.id, c.req.param('id')), eq(copies.userId, uid)));
-    if (!row) throw new NotFound('Copy not found.');
-    if (row.kind !== 'import' && !row.missing) throw new Invalid('The next sync would add this again. Hide the game instead.');
+    if (!row) throw new NotFound(t('Copy not found.'));
+    if (row.kind !== 'import' && !row.missing) throw new Invalid(t('The next sync would add this again. Hide the game instead.'));
     await db.delete(copies).where(eq(copies.id, row.id));
     await dropEmptyGames(db, uid);
     return c.json({ ok: true });
   });
 
   api.get('/export', async (c) => {
-    const list = await getLibrary(db, c.get('userId'));
+    const json = c.req.query('format') === 'json';
+    const list = await getLibrary(db, c.get('userId'), { original: !json });
     const day = new Date().toISOString().slice(0, 10);
-    if (c.req.query('format') === 'json') {
+    if (json) {
       c.header('content-disposition', `attachment; filename="longshelf-${day}.json"`);
       return c.json({ exportedAt: new Date().toISOString(), games: list });
     }
-    const rows = list.map((g) => [g.title, g.category, [...new Set(g.copies.map((x) => x.platform))].join(';'), g.tags.filter((t) => t.kind !== 'mine').map((t) => t.name).join(';'), g.tags.filter((t) => t.kind === 'mine').map((t) => t.name).join(';'), g.playtimeMin ?? '', g.statusChosen ? g.status : '', g.favorite ? 'yes' : '', g.hidden ? 'yes' : '', g.year ?? '', g.developer ?? '', g.notes]);
+    const rows = list.map((g) => [g.title, g.category, [...new Set(g.copies.map((x) => x.platform))].join(';'), g.tags.filter((x) => x.kind !== 'mine').map((x) => x.name).join(';'), g.tags.filter((x) => x.kind === 'mine').map((x) => x.name).join(';'), g.playtimeMin ?? '', g.statusChosen ? g.status : '', g.favorite ? 'yes' : '', g.hidden ? 'yes' : '', g.year ?? '', g.developer ?? '', g.notes]);
     c.header('content-type', 'text/csv; charset=utf-8');
     c.header('content-disposition', `attachment; filename="longshelf-${day}.csv"`);
     return c.body(`\uFEFF${[['title', 'type', 'platform', 'tags', 'my_tags', 'playtime_min', 'status', 'favorite', 'hidden', 'year', 'developer', 'notes'], ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`);
   });
 
   api.get('/connectors', (c) => c.json({
-    connectors: connectors.map(({ platform, access, accessNote, steps, fields }): ConnectorDto => ({ platform, access, accessNote, steps, fields })),
+    connectors: connectors.map(({ platform, access, accessNote, steps, fields, browser }): ConnectorDto => ({
+      platform, access, accessNote: t(accessNote), steps: steps.map((s) => ({ ...s, text: t(s.text) })),
+      fields: fields.map((f) => ({ ...f, label: t(f.label), ...(f.hint && { hint: t(f.hint) }), ...(f.placeholder && { placeholder: t(f.placeholder) }) })),
+      signIn: browser && signIn ? { available: signIn.available, note: browser.note ? t(browser.note) : null } : null,
+    })),
   }));
   api.get('/connections', async (c) => c.json({ connections: await sync.list(c.get('userId')), metadata: sync.metadataStatus(c.get('userId')) }));
   api.post('/connections', async (c) => {
     const b = await body(c, z.strictObject({ platform: z.enum(PLATFORMS), input: z.record(z.string(), z.string().max(20_000)) }));
     return c.json({ id: await sync.connect(c.get('userId'), b.platform, b.input) }, 201);
   });
+  if (signIn) {
+    api.get('/sign-in', (c) => c.json({ signIn: signIn.status(c.get('userId')) }));
+    api.post('/sign-in', async (c) => {
+      const b = await body(c, z.strictObject({ platform: z.enum(PLATFORMS), options: z.record(z.string(), z.enum(['true', 'false'])) }));
+      return c.json({ signIn: await signIn.start(c.get('userId'), b.platform, b.options) }, 202);
+    });
+    api.delete('/sign-in', async (c) => { await signIn.cancel(c.get('userId')); return c.json({ ok: true }); });
+  }
   api.post('/connections/:id/sync', async (c) => { await sync.start(c.get('userId'), c.req.param('id')); return c.json({ ok: true }, 202); });
   api.delete('/connections/:id', async (c) => {
     await sync.disconnect(c.get('userId'), c.req.param('id'), c.req.query('games') === 'keep');
@@ -177,7 +199,7 @@ export function createApp({ db, sync, userId: localUser, allowedHosts, webDir }:
   api.post('/demo', async (c) => {
     const userId = c.get('userId');
     for (const lib of demoLibraries) {
-      const [conn] = await db.insert(connections).values({ userId, platform: lib.platform as Platform, kind: 'demo', accountId: 'demo', accountName: 'Demo' }).onConflictDoNothing().returning();
+      const [conn] = await db.insert(connections).values({ userId, platform: lib.platform as Platform, kind: 'demo', accountId: 'demo', accountName: tr('Demo') }).onConflictDoNothing().returning();
       if (conn) await applyLibrary(db, conn, lib.items, { complete: true });
     }
     sync.refreshMetadata(userId);
@@ -199,7 +221,24 @@ export function createApp({ db, sync, userId: localUser, allowedHosts, webDir }:
     return c.json({ ok: true });
   });
 
-  api.notFound((c) => c.json({ error: 'Not found.' }, 404));
+  if (settings) {
+    const current = (): SettingsDto => ({ language: settings.language, autoSyncHours: settings.autoSyncHours });
+    api.get('/settings', (c) => c.json(current()));
+    api.put('/settings', async (c) => {
+      settings.save(await body(c, z.strictObject({ language: z.enum(Object.keys(LANGUAGES) as [Language]), autoSyncHours: z.int().min(0).max(720) }).partial()));
+      return c.json(current());
+    });
+  }
+
+  if (updater) {
+    api.get('/update', (c) => c.json(updater.status()));
+    api.post('/update/check', async (c) => { await updater.check(); return c.json(updater.status()); });
+    api.put('/update/settings', async (c) => { updater.setAuto((await body(c, z.strictObject({ auto: z.boolean() }))).auto); return c.json(updater.status()); });
+    api.post('/update/install', async (c) => { updater.install((await body(c, z.strictObject({ version: z.string().max(20) }))).version); return c.json(updater.status(), 202); });
+    api.delete('/update/result', (c) => { updater.dismissResult(); return c.json(updater.status()); });
+  }
+
+  api.notFound((c) => c.json({ error: t('Not found.') }, 404));
   app.route('/api', api);
   app.onError((e, c) => {
     if (e instanceof Invalid) return c.json({ error: e.message }, 400);
@@ -207,7 +246,7 @@ export function createApp({ db, sync, userId: localUser, allowedHosts, webDir }:
     if (e instanceof AuthError) return c.json({ error: e.message }, 422);
     if (e instanceof UpstreamError) return c.json({ error: e.message }, 502);
     console.error(e);
-    return c.json({ error: 'Something went wrong. Details are in the server log.' }, 500);
+    return c.json({ error: t('Something went wrong. Details are in the server log.') }, 500);
   });
 
   if (webDir) {

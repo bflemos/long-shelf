@@ -1,5 +1,6 @@
 import type { Category } from '../shared/types.ts';
 import type { Connector, LibraryItem } from './types.ts';
+import { count as plural, t, tr } from '../shared/i18n.ts';
 import { AuthError, CancelledError, UpstreamError, date, pool, type Http } from './http.ts';
 import { normalizeTitle, stripKeySuffix } from '../shared/titles.ts';
 
@@ -98,16 +99,16 @@ export function parseCookie(input: string): string {
   const v = input.trim().replace(/^cookie:\s*/i, '');
   const session = v.match(/\bory_session_\w+=[^;\s]+/)?.[0];
   if (session) return session;
-  throw new AuthError('Paste the cookie as name=value. Its name starts with "ory_session_".');
+  throw new AuthError(t('Paste the cookie as name=value. Its name starts with "ory_session_".'));
 }
 
 /** Asks Humble's login service why the library is not visible with this cookie. */
 async function explain(http: Http, cookie: string): Promise<Error> {
   const r = await http.text(WHOAMI, { redirect: 'manual', headers: { cookie, 'user-agent': UA, accept: 'application/json' } });
-  if (r.status === 403 && r.body.includes('aal2')) return new AuthError('Humble still wants your two-factor code for this login. Finish signing in, open your library, then copy the cookie again.');
-  if (r.status === 401) return new AuthError('Humble does not recognize this cookie. It may be incomplete or expired. Copy the whole value again, and do not sign out of Humble afterwards.');
-  if (r.status === 200) return new UpstreamError('Humble accepts this cookie, but the library page looks different than expected. This connector needs an update.');
-  return new UpstreamError(`Humble did not show your library, and its login check returned HTTP ${r.status}. Try again later.`);
+  if (r.status === 403 && r.body.includes('aal2')) return new AuthError(t('Humble still wants your two-factor code for this login. Finish signing in, open your library, then copy the cookie again.'));
+  if (r.status === 401) return new AuthError(t('Humble does not recognize this cookie. It may be incomplete or expired. Copy the whole value again, and do not sign out of Humble afterwards.'));
+  if (r.status === 200) return new UpstreamError(t('Humble accepts this cookie, but the library page looks different than expected. This connector needs an update.'));
+  return new UpstreamError(t('Humble did not show your library, and its login check returned HTTP {status}. Try again later.', { status: String(r.status) }));
 }
 
 /** The page's flight payload, as text. */
@@ -125,18 +126,19 @@ async function page(http: Http, path: string, cookie: string, rsc: boolean): Pro
     if (to.origin === url.origin && to.pathname === url.pathname) r = await get(to.href);
   }
   if (r.status === 401 || r.status === 403 || (r.status >= 300 && r.status < 400)) throw await explain(http, cookie);
-  if (r.status !== 200) throw new UpstreamError(`Humble returned HTTP ${r.status}.`);
+  if (r.status !== 200) throw new UpstreamError(t('{host} returned HTTP {status}.', { host: 'Humble', status: String(r.status) }));
   return rsc ? r.body : flightFromHtml(r.body);
 }
 
 /** Why a page had no bundle in it. Describes its shape only, never its content, because pages carry keys. */
 function describeEmpty(payload: string): string {
-  if (!payload) return 'the page had no data';
+  if (!payload) return t('the page had no data');
   const error = /(?:^|\n)[0-9a-f]+:E\{(?:"digest":"([\w;.-]{1,60}))?/.exec(payload);
-  if (error) return `Humble's page reported an error${error[1] ? ` (${error[1]})` : ''}`;
+  if (error) return `${t("Humble's page reported an error")}${error[1] ? ` (${error[1]})` : ''}`;
   const value = /"userLibraryItem":(.)/.exec(payload)?.[1];
-  const found = !value ? 'no library item' : value === '{' ? 'a library item that could not be read' : value === '"' ? 'a library item stored elsewhere' : 'an empty library item';
-  return `the page had ${found} (${Math.ceil(payload.length / 1024)} KB)`;
+  const found = !value ? t('the page had no library item') : value === '{' ? t('the page had a library item that could not be read')
+    : value === '"' ? t('the page had a library item stored elsewhere') : t('the page had an empty library item');
+  return `${found} (${Math.ceil(payload.length / 1024)} KB)`;
 }
 
 interface Purchase { id: string; title: string; path: string }
@@ -189,7 +191,7 @@ function listOf(v: unknown, what: string): any[] {
   if (v == null) return [];
   if (Array.isArray(v)) return v;
   const shape = typeof v === 'string' && /^\$[\w@:.-]{1,80}$/.test(v) ? v : typeof v;
-  throw new UpstreamError(`its list of ${what} has an unknown form (${shape})`);
+  throw new UpstreamError(t('its list of {what} has an unknown form ({shape})', { what: t(what), shape }));
 }
 
 export function itemsFromBundle(bundle: any, purchase: Purchase, includeRevealed: boolean): LibraryItem[] {
@@ -197,17 +199,17 @@ export function itemsFromBundle(bundle: any, purchase: Purchase, includeRevealed
   const items: LibraryItem[] = [];
   const acquiredAt = date(bundle?.choiceDate) ?? date(bundle?.releaseDate);
   const storeUrl = BASE + purchase.path;
-  for (const d of listOf(bundle?.entitlements?.downloads, 'downloads')) {
+  for (const d of listOf(bundle?.entitlements?.downloads, tr('downloads'))) {
     // Almost every purchase has a "No Content" entry without files.
     if (d?.type !== 'download_drm_free' || !d.title) continue;
-    const files = listOf(d.downloads, 'files').map(fileType);
+    const files = listOf(d.downloads, tr('files')).map(fileType);
     if (!files.length) continue;
     // Files decide first: soundtracks come with games, and books with software.
     const category: Category | undefined = files.some((f) => APP_FILES.includes(f)) ? (topic && 'software')
       : files.includes('ebook') ? 'book' : files.includes('audio') ? 'audio' : files.some((f) => f === 'video' || f === 'comedy') ? 'video' : topic ?? 'other';
     items.push({ externalId: `dl:${d.id ?? normalizeTitle(d.title)}`, title: d.title, category, acquiredAt, storeUrl });
   }
-  for (const k of listOf(bundle?.entitlements?.keys, 'keys')) {
+  for (const k of listOf(bundle?.entitlements?.keys, tr('keys'))) {
     if (!k?.title) continue;
     const title = stripKeySuffix(k.title);
     // Only whether a key was revealed is read. The key itself is never kept.
@@ -225,27 +227,38 @@ export function itemsFromBundle(bundle: any, purchase: Purchase, includeRevealed
 export const humble: Connector = {
   platform: 'humble',
   access: 'unofficial',
-  accessNote: 'Humble has no public API. This reads your library pages with your session cookie, which gives full access to your Humble account. It stays encrypted on this computer.',
+  accessNote: tr('Humble has no public API. This reads your library pages with your session cookie, which gives full access to your Humble account. It stays encrypted on this computer.'),
   steps: [
-    { text: 'Sign in to Humble, including any two-factor code, and open your library.', url: BASE },
-    { text: 'Press F12. Open Application (Chrome, Edge) or Storage (Firefox), then Cookies, then humblebundle.com.' },
-    { text: 'Copy the name and value of the cookie that starts with "ory_session_", joined with "=".' },
+    { text: tr('Sign in to Humble, including any two-factor code, and open your library.'), url: BASE },
+    { text: tr('Press F12. Open Application (Chrome, Edge) or Storage (Firefox), then Cookies, then humblebundle.com.') },
+    { text: tr('Copy the name and value of the cookie that starts with "ory_session_", joined with "=".') },
   ],
   fields: [
-    { name: 'cookie', label: 'Session cookie', type: 'secret', placeholder: 'ory_session_abc123=…' },
-    { name: 'includeRevealed', label: 'Also list game keys I already revealed', type: 'checkbox', hint: 'Usually these are already in your Steam library.' },
+    { name: 'cookie', label: tr('Session cookie'), type: 'secret', placeholder: 'ory_session_abc123=…' },
+    { name: 'includeRevealed', label: tr('Also list game keys I already revealed'), type: 'checkbox', hint: tr('Usually these are already in your Steam library.') },
   ],
+
+  browser: {
+    start: BASE,
+    async read({ url, cookies }) {
+      // Humble comes back to the library after the password and the two-factor code.
+      if (!url.href.startsWith(BASE)) return undefined;
+      const session = (await cookies()).find((c) => c.name.startsWith('ory_session_'));
+      return session ? { cookie: `${session.name}=${session.value}` } : undefined;
+    },
+    keepOpen: true,
+  },
 
   async authorize(input, http) {
     const cookie = parseCookie(input.cookie ?? '');
     await purchases(http, cookie);
     // Humble shows no stable account id on these pages, so one Humble account per user.
-    return { credentials: { cookie, includeRevealed: input.includeRevealed === 'true' }, accountId: 'humble', accountName: 'Humble account' };
+    return { credentials: { cookie, includeRevealed: input.includeRevealed === 'true' }, accountId: 'humble', accountName: tr('Humble account') };
   },
 
   async fetchLibrary(credentials, { http, progress }) {
     const { cookie, includeRevealed } = credentials as { cookie: string; includeRevealed: boolean };
-    progress('Reading library', 0, null);
+    progress(tr('Reading library'), 0, null);
     const list = await purchases(http, cookie);
     let done = 0;
     const failed = new Map<string, string[]>();
@@ -261,13 +274,13 @@ export const humble: Connector = {
         const reason = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '');
         failed.set(reason, [...(failed.get(reason) ?? []), b.title || b.id]);
       }
-      progress('Reading bundles', ++done, list.length);
+      progress(tr('Reading bundles'), ++done, list.length);
     });
     const count = [...failed.values()].flat().length;
-    if (list.length && count === list.length) throw new UpstreamError(`Could not read any bundle. Reason: ${[...failed.keys()].slice(0, 3).join('; ')}.`);
+    if (list.length && count === list.length) throw new UpstreamError(t('Could not read any bundle. Reason: {reason}.', { reason: [...failed.keys()].slice(0, 3).join('; ') }));
     return {
       items: [...byId.values()], complete: count === 0,
-      warnings: [...failed].map(([reason, titles]) => `Could not read ${titles.length} of ${list.length} bundles. Reason: ${reason}. Bundles: ${titles.slice(0, 5).join(', ')}${titles.length > 5 ? '…' : ''}`),
+      warnings: [...failed].map(([reason, titles]) => plural(list.length, 'Could not read {failed} of {n} bundle. Reason: {reason}. Bundles: {titles}', 'Could not read {failed} of {n} bundles. Reason: {reason}. Bundles: {titles}', { failed: titles.length, reason, titles: `${titles.slice(0, 5).join(', ')}${titles.length > 5 ? '…' : ''}` })),
     };
   },
 };

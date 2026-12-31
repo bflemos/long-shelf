@@ -1,9 +1,10 @@
+import { language, num, t, tr } from '../shared/i18n.ts';
 import { CATEGORIES, PLATFORMS, STATUSES, kindOfTitle, type Category, type GameDto, type Platform, type Status } from '../shared/types.ts';
 import { looseTitle, normalizeTitle, sortTitle } from '../shared/titles.ts';
 
-export const SORTS = { title: 'Title', played: 'Last played', playtime: 'Time played', added: 'Recently added', year: 'Release year' } as const;
+export const SORTS = { title: tr('Title'), played: tr('Last played'), playtime: tr('Time played'), added: tr('Recently added'), year: tr('Release year') } as const;
 export type Sort = keyof typeof SORTS;
-export const SPECIAL = { favorites: 'Favorites', multi: 'Owned more than once', keys: 'Unused keys', untagged: 'No tags', missing: 'Gone from platform', hidden: 'Hidden' } as const;
+export const SPECIAL = { favorites: tr('Favorites'), multi: tr('Owned more than once'), keys: tr('Unused keys'), untagged: tr('No tags'), missing: tr('Gone from platform'), hidden: tr('Hidden') } as const;
 export type Special = keyof typeof SPECIAL;
 
 export interface Filters {
@@ -74,8 +75,8 @@ function keys(g: GameDto): Keys {
 type Skip = 'platforms' | 'statuses' | 'only' | null;
 export function filterGames(games: GameDto[], f: Filters, skip: Skip = null): GameDto[] {
   const words = f.q.trim() ? normalizeTitle(f.q).split(' ') : [];
-  const tags = f.tags.map((t) => t.toLowerCase());
-  const not = f.not.map((t) => t.toLowerCase());
+  const tags = f.tags.map((x) => x.toLowerCase());
+  const not = f.not.map((x) => x.toLowerCase());
   return games.filter((g) => {
     if (g.hidden && (f.only !== 'hidden' || skip === 'only')) return false;
     if (skip !== 'only' && f.only && !special[f.only](g)) return false;
@@ -84,7 +85,7 @@ export function filterGames(games: GameDto[], f: Filters, skip: Skip = null): Ga
     if (skip !== 'statuses' && f.statuses.length && !f.statuses.includes(g.status)) return false;
     if (tags.length || not.length) {
       const own = keys(g).tags;
-      if (!tags.every((t) => own.has(t)) || not.some((t) => own.has(t))) return false;
+      if (!tags.every((x) => own.has(x)) || not.some((x) => own.has(x))) return false;
     }
     if (words.length) {
       if (!words.every((w) => keys(g).search.includes(w))) return false;
@@ -131,14 +132,14 @@ export function possibleDuplicates(games: GameDto[], distinct: string[] = []): {
 
 export function playtime(min: number | null): string {
   if (min === null) return '–';
-  if (min === 0) return 'Not played';
-  return min < 60 ? `${min} min` : `${(min / 60).toLocaleString('en', { maximumFractionDigits: min < 600 ? 1 : 0 })} h`;
+  if (min === 0) return t('Not played');
+  return min < 60 ? `${min} min` : `${num(min / 60, { maximumFractionDigits: min < 600 ? 1 : 0 })} h`;
 }
 export function ago(iso: string | null): string {
   if (!iso) return '–';
   const days = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
-  const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-  if (days < 1) return 'today';
+  const rtf = new Intl.RelativeTimeFormat(language(), { numeric: 'auto' });
+  if (days < 1) return t('today');
   if (days < 45) return rtf.format(-days, 'day');
   if (days < 365) return rtf.format(-Math.round(days / 30), 'month');
   return rtf.format(-Math.round(days / 365), 'year');

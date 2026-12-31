@@ -15,12 +15,15 @@ export const config = {
   root,
   version: (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version,
   host: process.env.HOST ?? '127.0.0.1',
-  port: Number(process.env.PORT ?? 4173),
+  /** Unset: the port saved by the installer, or the usual one. */
+  port: process.env.PORT ? Number(process.env.PORT) : undefined,
   dataDir: process.env.DATA_DIR ? resolve(root, process.env.DATA_DIR) : defaultDataDir(),
   /** Where version 0.1 kept its data. Copied to `dataDir` on first start; unset when DATA_DIR is chosen. */
   oldDataDir: process.env.DATA_DIR ? undefined : join(root, 'data'),
   /** Set to use a real Postgres server instead of the embedded one. */
   databaseUrl: process.env.DATABASE_URL,
+  /** Where updates come from. Another address still needs a release signed with the same key. */
+  releases: process.env.LONGSHELF_RELEASES ?? 'https://github.com/bflemos/long-shelf/releases',
   /** 64 hex characters. When unset, a key file is created in the data folder. */
   secret: process.env.LONGSHELF_SECRET,
   autoSyncHours: Number(process.env.AUTO_SYNC_HOURS ?? 24),

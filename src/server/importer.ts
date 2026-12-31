@@ -1,6 +1,7 @@
 import { CATEGORIES, PLATFORMS, PLATFORM_LABEL, kindOfTitle, STATUSES, type Category, type Platform, type Status } from '../shared/types.ts';
 import type { LibraryItem } from '../connectors/types.ts';
 import { normalizeTitle } from '../shared/titles.ts';
+import { t } from '../shared/i18n.ts';
 import { Invalid } from './library.ts';
 
 /** Minimal RFC 4180 reader: quotes, escaped quotes, newlines in fields. Detects , ; and tab. */
@@ -55,7 +56,7 @@ export function parseImport(text: string): { items: ImportItem[]; skipped: numbe
   const header = (rows[0] ?? []).map((h) => h.trim().toLowerCase());
   const col = (k: string) => header.findIndex((h) => COLUMNS[k]!.includes(h));
   const at = { title: col('title'), platform: col('platform'), tags: col('myTags') >= 0 ? col('myTags') : col('tags'), type: col('type'), status: col('status'), favorite: col('favorite'), hidden: col('hidden'), notes: col('notes'), playtime: col('playtime') };
-  if (at.title < 0) throw new Invalid('The first row needs a "title" or "name" column.');
+  if (at.title < 0) throw new Invalid(t('The first row needs a "title" or "name" column.'));
   const items = new Map<string, ImportItem>();
   let skipped = 0;
   for (const r of rows.slice(1)) {

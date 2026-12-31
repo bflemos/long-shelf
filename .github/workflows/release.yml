@@ -1,4 +1,5 @@
-# Push a tag such as v0.2.0, matching the version in package.json, to publish a release.
+# Push a tag such as v0.2.0, matching the version in package.json, to build a draft release.
+# Then sign and publish it on your own computer: npm run release -- v0.2.0
 name: Release
 on:
   push:
@@ -20,7 +21,6 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run package
-      # Files are attached before the release is published, so this works with immutable releases.
-      - run: gh release create $env:GITHUB_REF_NAME release/longshelf-windows-x64.zip release/longshelf-windows-x64.zip.sha256 release/install.ps1 --verify-tag --generate-notes
+      - run: gh release create $env:GITHUB_REF_NAME release/longshelf-windows-x64.zip release/longshelf-windows-x64.zip.sha256 release/install.ps1 --draft --verify-tag --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

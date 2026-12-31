@@ -1,36 +1,41 @@
 import { useState } from 'react';
-import { PLATFORMS, PLATFORM_LABEL, type Platform } from '../shared/types.ts';
+import { count, t, tr } from '../shared/i18n.ts';
+import { PLATFORMS, platformLabel, type Platform } from '../shared/types.ts';
 import { call, useAction } from './api.ts';
 import { PlatformButtons } from './Sources.tsx';
-import { Dialog, errorText } from './ui.tsx';
+import { Dialog, Rich, errorText } from './ui.tsx';
 
 export function AddGames({ onClose, onConnect }: { onClose: () => void; onConnect: (p: Platform) => void }) {
   const [title, setTitle] = useState('');
   const [platform, setPlatform] = useState<Platform>('amazon');
   const [message, setMessage] = useState('');
-  const add = useAction(() => call<{ added: boolean }>('/games', 'POST', { title: title.trim(), platform }).then((r) => { setMessage(r.added ? `Added ${title.trim()}.` : `${title.trim()} is already there.`); setTitle(''); }));
+  const add = useAction(() => call<{ added: boolean }>('/games', 'POST', { title: title.trim(), platform }).then((r) => { setMessage(t(r.added ? tr('Added {title}.') : tr('{title} is already there.'), { title: title.trim() })); setTitle(''); }));
   const load = useAction(async (file: File) => {
     const r = await call<{ added: number; already: number; skipped: number }>('/import', 'POST', { text: await file.text() });
-    setMessage(`Added ${r.added} games.${r.already ? ` ${r.already} were already there.` : ''}${r.skipped ? ` Skipped ${r.skipped} rows without a title.` : ''}`);
+    setMessage([
+      count(r.added, 'Added {n} game.', 'Added {n} games.'),
+      r.already && count(r.already, '{n} was already there.', '{n} were already there.'),
+      r.skipped && count(r.skipped, 'Skipped {n} row without a title.', 'Skipped {n} rows without a title.'),
+    ].filter(Boolean).join(' '));
   });
   return (
-    <Dialog title="Add games" onClose={onClose}>
-      <h3>Connect a platform</h3>
-      <p>Lists every game on your account and keeps the list up to date.</p>
+    <Dialog title={t('Add games')} onClose={onClose}>
+      <h3>{t('Connect a platform')}</h3>
+      <p>{t('Lists every game on your account and keeps the list up to date.')}</p>
       <PlatformButtons onPick={onConnect} />
       <hr />
-      <h3>Add one game by hand</h3>
-      <p>For platforms Longshelf cannot connect to, and for discs and cartridges.</p>
+      <h3>{t('Add one game by hand')}</h3>
+      <p>{t('For platforms Longshelf cannot connect to, and for discs and cartridges.')}</p>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); if (title.trim()) add.mutate(); }}>
-        <label>Title<input value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} /></label>
-        <label>Platform<select value={platform} onChange={(e) => setPlatform(e.target.value as Platform)}>{PLATFORMS.map((p) => <option key={p} value={p}>{PLATFORM_LABEL[p]}</option>)}</select></label>
-        <button className="primary" disabled={!title.trim() || add.isPending}>Add game</button>
+        <label>{t('Title')}<input value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label>{t('Platform')}<select value={platform} onChange={(e) => setPlatform(e.target.value as Platform)}>{PLATFORMS.map((p) => <option key={p} value={p}>{platformLabel(p)}</option>)}</select></label>
+        <button className="primary" disabled={!title.trim() || add.isPending}>{t('Add game')}</button>
       </form>
       <hr />
-      <h3>Import a CSV file</h3>
-      <p>The first row names the columns: <code>title</code> or <code>name</code>, and optionally <code>platform</code>, <code>type</code>, <code>tags</code> and <code>playtime_min</code>. Separate several tags with a semicolon. A CSV exported from Longshelf also brings back status, favorites and notes.</p>
+      <h3>{t('Import a CSV file')}</h3>
+      <p><Rich text={t('The first row names the columns: `title` or `name`, and optionally `platform`, `type`, `tags` and `playtime_min`. Separate several tags with a semicolon. A CSV exported from Longshelf also brings back status, favorites and notes.')} /></p>
       <label className="file"><input type="file" accept=".csv,text/csv" disabled={load.isPending} onChange={(e) => { const f = e.target.files?.[0]; if (f) load.mutate(f); e.target.value = ''; }} /></label>
-      <p role="status">{load.isPending ? 'Importing…' : message}</p>
+      <p role="status">{load.isPending ? t('Importing…') : message}</p>
       {(add.error || load.error) && <p className="error" role="alert">{errorText(add.error ?? load.error)}</p>}
     </Dialog>
   );

@@ -1,4 +1,8 @@
 /** Types shared by the server and the web client. */
+import { count, t, tr, type Language } from './i18n.ts';
+
+/** `language` is null until someone chose; `autoSyncHours` 0 = only by hand. */
+export interface SettingsDto { language: Language | null; autoSyncHours: number }
 
 export const PLATFORMS = ['steam', 'epic', 'gog', 'humble', 'itch', 'amazon', 'xbox', 'playstation', 'nintendo', 'ea', 'ubisoft', 'battlenet', 'other'] as const;
 export type Platform = (typeof PLATFORMS)[number];
@@ -6,27 +10,32 @@ export type Platform = (typeof PLATFORMS)[number];
 export const PLATFORM_LABEL: Record<Platform, string> = {
   steam: 'Steam', epic: 'Epic', gog: 'GOG', humble: 'Humble', itch: 'itch.io', amazon: 'Amazon',
   xbox: 'Xbox', playstation: 'PlayStation', nintendo: 'Nintendo', ea: 'EA', ubisoft: 'Ubisoft',
-  battlenet: 'Battle.net', other: 'Other',
+  battlenet: 'Battle.net', other: tr('Other'),
 };
+export const platformLabel = (p: Platform) => (p === 'other' ? t(PLATFORM_LABEL.other) : PLATFORM_LABEL[p]);
 
 /** What an entry is. Games and software share titles across stores; the others never join a game by title. */
 export const CATEGORIES = ['game', 'software', 'book', 'audio', 'video', 'other'] as const;
 export type Category = (typeof CATEGORIES)[number];
-export const CATEGORY_LABEL: Record<Category, string> = { game: 'Games', software: 'Software', book: 'Books', audio: 'Audio', video: 'Video', other: 'Other' };
+const CATEGORY_LABEL: Record<Category, string> = { game: tr('Games'), software: tr('Software'), book: tr('Books'), audio: tr('Audio'), video: tr('Video'), other: tr('Other') };
+export const categoryLabel = (c: Category) => t(CATEGORY_LABEL[c]);
 export const isApp = (c: Category) => c === 'game' || c === 'software';
 /** Titles are compared inside one kind only, so the book "Celeste" and the game stay apart. */
 export const kindOfTitle = (c: Category) => (isApp(c) ? '' : `${c}:`);
 
 export const STATUSES = ['unplayed', 'played', 'playing', 'finished', 'shelved'] as const;
 export type Status = (typeof STATUSES)[number];
-export const STATUS_LABEL: Record<Status, string> = {
-  unplayed: 'Unplayed', played: 'Played', playing: 'Playing', finished: 'Finished', shelved: 'Shelved',
+const STATUS_LABEL: Record<Status, string> = {
+  unplayed: tr('Unplayed'), played: tr('Played'), playing: tr('Playing'), finished: tr('Finished'), shelved: tr('Shelved'),
 };
 
 /** Books and videos are not "played". */
-export const statusLabel = (s: Status, c: Category) => (c === 'game' ? STATUS_LABEL[s] : { ...STATUS_LABEL, unplayed: 'Not started', played: 'Started', playing: 'In progress' }[s]);
+export const statusLabel = (s: Status, c: Category) => t(c === 'game' ? STATUS_LABEL[s] : { ...STATUS_LABEL, unplayed: tr('Not started'), played: tr('Started'), playing: tr('In progress') }[s]);
 /** "3 books", "1 game" */
-export const countOf = (n: number, c: Category) => `${n === 1 ? { game: 'game', software: 'program', book: 'book', audio: 'album', video: 'video', other: 'item' }[c] : { game: 'games', software: 'programs', book: 'books', audio: 'albums', video: 'videos', other: 'items' }[c]}`;
+export const countOf = (n: number, c: Category): string => ({
+  game: () => count(n, '{n} game', '{n} games'), software: () => count(n, '{n} program', '{n} programs'), book: () => count(n, '{n} book', '{n} books'),
+  audio: () => count(n, '{n} album', '{n} albums'), video: () => count(n, '{n} video', '{n} videos'), other: () => count(n, '{n} item', '{n} items'),
+})[c]();
 
 /** tag = store/community tag or genre; feature = "Co-op", "Cloud saves"; mine = added by the user. */
 export type TagKind = 'tag' | 'feature' | 'mine';
@@ -46,6 +55,20 @@ export interface CopyDto {
   missingSince: string | null;
   /** Added by hand or from a file, so the user may delete it. */
   manual: boolean;
+}
+
+export interface UpdateDto {
+  /** False for a copy of the source code, or while no signing key is set. */
+  supported: boolean;
+  current: string;
+  /** Check once a day. */
+  auto: boolean;
+  phase: 'idle' | 'checking' | 'downloading' | 'installing';
+  error: string | null;
+  checkedAt: string | null;
+  available: { version: string; notes: string; size: number } | null;
+  /** How the last update ended, until the user dismisses it. */
+  result: { ok: boolean; from: string; to: string; error: string | null } | null;
 }
 
 export interface GameDto {
@@ -88,6 +111,15 @@ export interface ConnectorDto {
   accessNote: string;
   steps: { text: string; url?: string }[];
   fields: FieldSpec[];
+  /** Set when this platform can sign in through a browser window. Not available = no suitable browser on this computer. */
+  signIn: { available: boolean; note: string | null } | null;
+}
+
+export interface SignInDto {
+  id: string;
+  platform: Platform;
+  phase: 'waiting' | 'connecting' | 'done' | 'failed';
+  error: string | null;
 }
 
 export interface ConnectionDto {

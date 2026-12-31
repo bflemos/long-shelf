@@ -1,3 +1,5 @@
+import { t } from '../shared/i18n.ts';
+
 /** The user must sign in again. */
 export class AuthError extends Error { override name = 'AuthError'; status?: number; }
 /** The platform answered, but not in the shape we know. Usually it changed its site. */
@@ -20,7 +22,7 @@ export interface Http {
 }
 
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
-  const stop = () => { clearTimeout(timer); reject(new CancelledError('Cancelled.')); };
+  const stop = () => { clearTimeout(timer); reject(new CancelledError(t('Cancelled.'))); };
   const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
   signal?.addEventListener('abort', stop, { once: true });
 });
@@ -35,7 +37,7 @@ export function createHttp(fetchImpl: typeof fetch = fetch, opts: { retries?: nu
   async function text(url: string, o: HttpOptions = {}) {
     const host = new URL(url).host;
     for (let attempt = 0; ; attempt++) {
-      if (o.signal?.aborted) throw new CancelledError('Cancelled.');
+      if (o.signal?.aborted) throw new CancelledError(t('Cancelled.'));
       let res: Response;
       let body: string;
       try {
@@ -48,9 +50,9 @@ export function createHttp(fetchImpl: typeof fetch = fetch, opts: { retries?: nu
         });
         body = await res.text();
       } catch {
-        if (o.signal?.aborted) throw new CancelledError('Cancelled.');
+        if (o.signal?.aborted) throw new CancelledError(t('Cancelled.'));
         // A POST here exchanges a one-time code or rotates a token: a blind retry could burn it.
-        if (attempt >= retries || o.method === 'POST') throw new UpstreamError(`Could not reach ${host}. Check your internet connection and try again.`);
+        if (attempt >= retries || o.method === 'POST') throw new UpstreamError(t('Could not reach {host}. Check your internet connection and try again.', { host }));
         await sleep(baseDelay * 2 ** attempt, o.signal);
         continue;
       }
@@ -59,8 +61,8 @@ export function createHttp(fetchImpl: typeof fetch = fetch, opts: { retries?: nu
         await sleep(after > 0 ? Math.min(after * 1000, 30_000) : baseDelay * 2 ** attempt, o.signal);
         continue;
       }
-      if (res.status === 429) throw new RateLimitError(`${host} is limiting requests. Try again in a few minutes.`);
-      if (res.status >= 500) throw new UpstreamError(`${host} is having problems (HTTP ${res.status}).`);
+      if (res.status === 429) throw new RateLimitError(t('{host} is limiting requests. Try again in a few minutes.', { host }));
+      if (res.status >= 500) throw new UpstreamError(t('{host} is having problems (HTTP {status}).', { host, status: String(res.status) }));
       return { status: res.status, body, location: res.headers.get('location') };
     }
   }
@@ -68,11 +70,11 @@ export function createHttp(fetchImpl: typeof fetch = fetch, opts: { retries?: nu
   async function json<T>(url: string, o: HttpOptions = {}): Promise<T> {
     const host = new URL(url).host;
     const r = await text(url, { redirect: 'manual', ...o });
-    if (r.status === 401 || r.status === 403) throw Object.assign(new AuthError(`${host} rejected the login.`), { status: r.status });
-    if (r.status >= 300 && r.status < 400) throw new AuthError(`${host} asked to sign in again.`);
+    if (r.status === 401 || r.status === 403) throw Object.assign(new AuthError(t('{host} rejected the login.', { host })), { status: r.status });
+    if (r.status >= 300 && r.status < 400) throw new AuthError(t('{host} asked to sign in again.', { host }));
     let data: unknown;
-    try { data = JSON.parse(r.body); } catch { throw new UpstreamError(`${host} sent an unexpected response (HTTP ${r.status}).`); }
-    if (r.status >= 400) throw Object.assign(new UpstreamError(`${host} returned HTTP ${r.status}.`), { data });
+    try { data = JSON.parse(r.body); } catch { throw new UpstreamError(t('{host} sent an unexpected response (HTTP {status}).', { host, status: String(r.status) })); }
+    if (r.status >= 400) throw Object.assign(new UpstreamError(t('{host} returned HTTP {status}.', { host, status: String(r.status) })), { data });
     return data as T;
   }
   return { text, json };

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { t } from '../shared/i18n.ts';
 import type { GameDto } from '../shared/types.ts';
 import { call, type Library } from './api.ts';
 import { notify } from './notices.ts';
@@ -27,7 +28,7 @@ export function Notes({ game }: { game: GameDto }) {
       setState(latest.current === notes ? 'saved' : 'dirty');
     } catch {
       setState('failed');
-      notify(`Your note for ${game.title} was not saved.`, () => void save(notes));
+      notify(t('Your note for {title} was not saved.', { title: game.title }), () => void save(notes));
     }
   };
   const saveRef = useRef(save);
@@ -35,8 +36,8 @@ export function Notes({ game }: { game: GameDto }) {
 
   useEffect(() => {
     if (text === server.current) return;
-    const t = setTimeout(() => void saveRef.current(), 900);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => void saveRef.current(), 900);
+    return () => clearTimeout(timer);
   }, [text]);
   useEffect(() => {
     const flush = () => void saveRef.current();
@@ -46,10 +47,10 @@ export function Notes({ game }: { game: GameDto }) {
 
   return (
     <>
-      <h3><label htmlFor="notes">Notes</label></h3>
-      <textarea id="notes" rows={4} maxLength={20000} value={text} placeholder="Where you stopped, who recommended it…" onBlur={() => void save()}
+      <h3><label htmlFor="notes">{t('Notes')}</label></h3>
+      <textarea id="notes" rows={4} maxLength={20000} value={text} placeholder={t('Where you stopped, who recommended it…')} onBlur={() => void save()}
         onChange={(e) => { latest.current = e.target.value; setText(e.target.value); setState('dirty'); }} />
-      {state === 'failed' && <p className="error">Not saved.</p>}
+      {state === 'failed' && <p className="error">{t('Not saved.')}</p>}
     </>
   );
 }

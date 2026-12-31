@@ -10,7 +10,7 @@ Open PowerShell and run:
 irm https://github.com/bflemos/long-shelf/releases/latest/download/install.ps1 | iex
 ```
 
-It asks whether to start Longshelf when you sign in, and whether to add Start menu and desktop shortcuts. The shortcut starts Longshelf if it is not running, then opens it in your browser. No administrator rights or other programs are needed. Run the same command again to upgrade. To remove it, use **Windows Settings > Apps**; your library stays unless you choose to delete it.
+It asks for the language (English, Brazilian Portuguese or Spanish), whether to start Longshelf when you sign in, and whether to add Start menu and desktop shortcuts. If another program uses the port Longshelf needs (4173), it suggests a free one and remembers your choice; `-Port` sets one in advance. The shortcut starts Longshelf if it is not running, then opens it in your browser. No administrator rights or other programs are needed. Longshelf looks for a new version once a day and installs it when you agree; **Settings > Updates** turns that off. Running the command again also upgrades, and repairs an installation. To remove it, use **Windows Settings > Apps**; your library stays unless you choose to delete it.
 
 ## Run from source
 
@@ -39,6 +39,10 @@ For development, `npm run dev` runs the server and a hot-reloading client at htt
 | Humble | Session cookie (unofficial) | DRM-free games, software, books, audio, video, unused keys | Highest. Humble rebuilt its site in November 2026 |
 | Anything else | CSV file, or by hand | Title, platform, tags, play time | None |
 
+Steam, Epic, GOG and Humble connect through **Sign in**: Longshelf opens a private browser window on the store's own page, and closes it once you are signed in. It reads only what the connection needs from the page where signing in ends: a code, a key or the session cookie. It does not see your password or touch your normal browser. It needs Chrome or Edge; Brave, Vivaldi, Opera and Chromium should work too. Without one, or if a store refuses that window, use **Connect by hand instead**. itch.io needs an API key pasted by hand.
+
+When a store stops accepting a login, a line above your games says so, with a button to sign in again. Longshelf notices at the next sync, which runs once a day unless you change it. Your games stay in the meantime.
+
 Epic, Humble, itch.io and imported games have few or no tags of their own. They borrow Steam's tags when the title matches a Steam game.
 
 The sidebar has a section for each kind: games, software, books, audio, video and other. Humble's file types decide most of it. Software is recognized by the bundle's name or by Steam. To correct one, open it and change **Listed under**.
@@ -47,7 +51,19 @@ Humble has no covers for books, audio and video. Longshelf looks them up by titl
 
 To set your own cover, open an entry and click **Change cover**. Paste an image link or upload a file. Uploads are shrunk and stored in your database. A linked image stays on its site, so it disappears if the site removes it.
 
-Longshelf is an independent project. It is not affiliated with or endorsed by any of these stores, and their names belong to their owners. "Unofficial" means the store does not offer that access to other apps: it may stop working, and it may go against the store's terms. Whether to connect an account is your decision.
+Longshelf is an independent project. It is not affiliated with or endorsed by any of these stores, and their names and logos are trademarks of their owners. "Unofficial" means the store does not offer that access to other apps: it may stop working, and it may go against the store's terms. Whether to connect an account is your decision.
+
+## Language
+
+Longshelf comes in English, Brazilian Portuguese and Spanish. The installer asks which one, and **Settings > Language** changes it later. A copy run from source starts in your browser's language.
+
+Longshelf does not translate your games. Titles, descriptions and tags come in the language set in your account on each store:
+
+- **Steam:** the language is read when you connect through **Sign in**. Connect again if you change it on Steam. It also applies to the descriptions and tags that games from other stores borrow from Steam.
+- **Epic and GOG:** the language is read at each sync.
+- **Humble and itch.io:** titles stay as the store sends them.
+
+When a store does not say, or has no translation, you see English. CSV files always hold the English titles and tags, so they can be imported again.
 
 ## Your data
 
@@ -57,19 +73,23 @@ Everything is in one folder, outside the app:
 - Mac: `~/Library/Application Support/Longshelf/data`
 - Linux: `~/.local/share/longshelf/data`
 
-It holds the database, `secret.key`, which encrypts your logins, and `longshelf.log` when Longshelf runs in the background. Anyone with the database and the key can use your logins, so do not share the folder. Stop the app before copying it.
+It holds the database, `secret.key`, which encrypts your logins, and `longshelf.log` when Longshelf runs in the background. Anyone with the database and the key can use your logins, so do not share the folder. Stop the app before copying it. Before each update, the library and key are copied to `backup` in the same folder.
 
 Earlier versions kept a `data` folder inside the app. The first start copies it to the new place and leaves the original. Once you have checked your library, delete the old folder, since it still holds your logins.
 
-**Sources > Export** saves your library, tags, status and notes. Importing that CSV under **Add games** brings them back; the JSON is for other tools.
+**Settings > Export** saves your library, tags, status and notes. Importing that CSV under **Add games** brings them back; the JSON is for other tools.
 
-## Settings (environment variables)
+## Settings
+
+The gear icon opens the settings: language, how often to sync, export and updates. What belongs to one platform, such as its login, is under **Sources**.
+
+These environment variables cover the rest:
 
 | Name | Default | Purpose |
 |---|---|---|
-| `PORT` | `4173` | Web address port |
+| `PORT` | the port chosen in the installer, or `4173` | Web address port |
 | `DATA_DIR` | See "Your data" | Where the database and key live. A relative path starts at the app folder |
-| `AUTO_SYNC_HOURS` | `24` | How often to sync while running. `0` turns it off |
+| `AUTO_SYNC_HOURS` | `24` | How often to sync until you choose in the settings. `0` turns it off |
 | `DATABASE_URL` | – | Use a Postgres server instead of the built-in database |
 | `LONGSHELF_SECRET` | – | 64 hex characters to use instead of `secret.key` |
 
@@ -81,7 +101,11 @@ Design choices and the plan for several users are in [docs/decisions.md](docs/de
 
 ## Make a release
 
-`npm run build` and then `npm run package` build the Windows package in `release`. To publish, set the version in `package.json`, commit, and push a matching tag such as `v0.2.0`. GitHub Actions tests, builds and publishes it.
+`npm run build` and then `npm run package` build the Windows package in `release`. To publish:
+
+1. Once only: `npm run release -- keygen` makes the signing key in your user folder and its public half in `src/server/release-key.pem`. Commit the public half. Keep the key and its passphrase safe and off GitHub: without them, installed copies can never be updated again. Until this is done, updates are off.
+2. Set the version in `package.json`, commit, and push a matching tag such as `v0.2.0`. GitHub Actions tests it and builds a draft release.
+3. Edit the notes of the draft on GitHub if you like, then run `npm run release -- v0.2.0`. It checks the draft, signs it with your key and publishes it. This needs the GitHub command line, `gh`.
 
 ## License
 

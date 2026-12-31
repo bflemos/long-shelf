@@ -14,6 +14,7 @@
     "open": "node src/server/launch.ts",
     "stop": "node src/server/stop.ts",
     "package": "node scripts/package.ts",
+    "release": "node scripts/release.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate"

@@ -10,7 +10,7 @@ import { findRunning, stopRunning } from '../src/server/instance.ts';
 
 let dir: string;
 const children: ChildProcess[] = [];
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'longshelf-')); });
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'longshelf-ü-')); });
 afterEach(async () => {
   for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) { c.kill('SIGKILL'); await new Promise((r) => c.once('exit', r)); }
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -100,7 +100,7 @@ describe('running app', () => {
     const { port } = other.address() as AddressInfo;
     const app = run(port);
     expect(await app.exit).toBe(1);
-    expect(app.output()).toContain(`Port ${port} is used by another program`);
+    expect(app.output()).toContain(`Port ${port} is not available`);
     other.close();
   }, 60_000);
 });

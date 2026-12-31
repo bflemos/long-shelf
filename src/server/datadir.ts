@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { t } from '../shared/i18n.ts';
 
 /** Version 0.1 marked a folder in use with its process id. Refuse to touch a folder it still has open. */
 export function assertNotInUseByOldVersion(dir: string): void {
@@ -9,7 +10,7 @@ export function assertNotInUseByOldVersion(dir: string): void {
   try { process.kill(pid, 0); } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EPERM') return; // that process is gone
   }
-  throw new Error(`An older Longshelf is still running (process ${pid}). Stop it, then start again. If it is not running, delete ${lock}.`);
+  throw new Error(t('An older Longshelf is still running (process {pid}). Stop it, then start again. If it is not running, delete {file}.', { pid: String(pid), file: lock }));
 }
 
 /**
@@ -22,7 +23,7 @@ export function adoptOldData(from: string, to: string): boolean {
   const oldKey = join(from, 'secret.key');
   const newKey = join(to, 'secret.key');
   if (existsSync(oldKey) && existsSync(newKey) && readFileSync(oldKey, 'utf8') !== readFileSync(newKey, 'utf8')) {
-    throw new Error(`Cannot copy your library from ${from}: ${newKey} is a different key. Move that file away, then start again.`);
+    throw new Error(t('Cannot copy your library from {folder}: {file} is a different key. Move that file away, then start again.', { folder: from, file: newKey }));
   }
   const partial = join(to, 'db.partial');
   mkdirSync(to, { recursive: true });
