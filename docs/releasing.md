@@ -6,14 +6,18 @@ Follow this each time you want installed copies of Longshelf to offer an update.
 
 ```powershell
 npm version patch
+```
+```powershell
 git push --atomic origin main vX.Y.Z
-# wait for the Release build on GitHub to turn green
+```
+> wait for the Release build on GitHub to turn green
+```powershell
 npm run release -- vX.Y.Z
 ```
 
 Replace `vX.Y.Z` with the number that `npm version` prints, such as `v0.1.3`. Keep the `v`. If you forget, the commands stop with an error and nothing is sent.
 
-**A release is finished only when step 6 says `Published`.** A green build on GitHub is not enough: until then the release is a draft and nobody gets it.
+**A release is finished only when step 6 says** `Published`**.** A green build on GitHub is not enough: until then the release is a draft and nobody gets it.
 
 ## What happens, in one picture
 
