@@ -6,7 +6,7 @@ import { cleared, isNarrowed, counts, emptyFilters, filterGames, fromQuery, poss
 const g = (title: string, platforms: Platform[], tags: string[] = [], more: Partial<GameDto> = {}): GameDto => ({
   id: title, title, category: 'game', statusChosen: false, coverChosen: false, cover: null, year: null, developer: null, summary: null, status: 'unplayed', favorite: false, hidden: false, notes: '', addedAt: '2024-01-01', playtimeMin: null, lastPlayedAt: null,
   tags: tags.map((name) => ({ name, kind: 'tag', from: 'Steam' })), removedTags: [],
-  copies: platforms.map((platform, i) => ({ id: `${title}${i}`, platform, account: '', title, storeUrl: null, playtimeMin: null, lastPlayedAt: null, acquiredAt: null, kind: 'owned', missingSince: null, manual: false })), ...more,
+  copies: platforms.map((platform, i) => ({ id: `${title}${i}`, platform, account: '', title, links: [], playtimeMin: null, lastPlayedAt: null, acquiredAt: null, kind: 'owned', missingSince: null, manual: false })), ...more,
 });
 const games = [g('The Witness', ['steam'], ['Puzzle']), g('Hades', ['steam', 'epic'], ['Action', 'Roguelike']), g('Celeste', ['epic'], ['Action', 'Puzzle']), g('Secret', ['gog'], ['Puzzle'], { hidden: true })];
 const f = (x: object) => filterGames(games, { ...emptyFilters, ...x }).map((y) => y.title);

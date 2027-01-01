@@ -40,12 +40,15 @@ export const countOf = (n: number, c: Category): string => ({
 /** tag = store/community tag or genre; feature = "Co-op", "Cloud saves"; mine = added by the user. */
 export type TagKind = 'tag' | 'feature' | 'mine';
 
+/** store = its page on the web; search = the store's search, when the page is unknown; library = its page in the store's app; bundle = the Humble purchase. */
+export interface CopyLink { to: 'store' | 'search' | 'library' | 'bundle'; url: string }
+
 export interface CopyDto {
   id: string;
   platform: Platform;
   account: string;
   title: string;
-  storeUrl: string | null;
+  links: CopyLink[];
   playtimeMin: number | null;
   lastPlayedAt: string | null;
   acquiredAt: string | null;
