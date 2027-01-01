@@ -61,7 +61,7 @@ npm test
 Pick **one** command:
 
 | What changed | Command | Example |
-|---|---|---|
+| --- | --- | --- |
 | Fixes and small changes | `npm version patch` | 0.1.0 becomes 0.1.1 |
 | New features | `npm version minor` | 0.1.0 becomes 0.2.0 |
 | A very big change | `npm version major` | 0.1.0 becomes 1.0.0 |
@@ -128,7 +128,7 @@ Users do not have to click **Check now**: Longshelf checks shortly after it star
 ## When something goes wrong
 
 | What you see | What to do |
-|---|---|
+| --- | --- |
 | `Git working directory not clean` in step 2 | Commit your changes, then run the command again. |
 | You raised the wrong number and have **not** pushed yet | Run `git tag -d v0.1.1`, then `git reset --hard HEAD~1`. The second command also deletes uncommitted changes. Start step 2 again. |
 | Red cross in step 4 | Click the run to read the error. Fix the code, commit it, and start again at step 1. You get the next number, such as 0.1.2. Skipping a number is fine. |

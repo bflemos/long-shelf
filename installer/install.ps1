@@ -112,9 +112,9 @@ param(
     if (-not $Wanted) { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }; return }
     New-Item -ItemType Directory -Force $Folder | Out-Null
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
-    # conhost --headless runs a console program without showing a window.
-    $link.TargetPath = Join-Path $env:SystemRoot 'System32\conhost.exe'
-    $link.Arguments = "--headless `"$app\node.exe`" `"$app\src\server\launch.ts`"$Arguments"
+    # launch.js starts the app without a console window, and says why this is not conhost.exe.
+    $link.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+    $link.Arguments = "//E:JScript //B `"$app\launch.js`"$Arguments"
     $link.WorkingDirectory = $Root
     $link.IconLocation = "$app\icon.ico"
     $link.Description = T 'Every game you own, on one shelf'

@@ -40,7 +40,7 @@ for (const name of ['react', 'react-dom', 'scheduler', '@tanstack', '@fontsource
 rmSync(join(app, 'src', 'web'), { recursive: true });
 copyFileSync(process.execPath, join(app, 'node.exe'));
 copyFileSync(join(root, 'public', 'icon.ico'), join(app, 'icon.ico'));
-copyFileSync(join(root, 'installer', 'uninstall.ps1'), join(app, 'uninstall.ps1'));
+for (const f of ['uninstall.ps1', 'launch.js', 'fix-shortcuts.ps1']) copyFileSync(join(root, 'installer', f), join(app, f));
 
 execFileSync(join(process.env.SystemRoot!, 'System32', 'tar.exe'), ['-a', '-c', '-f', zip, '-C', app, '.'], { stdio: 'inherit' });
 const bytes = readFileSync(zip);
