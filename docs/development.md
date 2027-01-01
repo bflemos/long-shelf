@@ -73,6 +73,10 @@ Write one file in `src/connectors` that implements `Connector` (`authorize` and 
 
 Design choices and the plan for several users are in [decisions.md](decisions.md).
 
+## The public page
+
+`docs/index.html` and `docs/site` are the project's page on GitHub Pages, which serves the `docs` folder of `main`. There is no build step: a push to `main` updates it. The English text is in `index.html`, and the translations are in `docs/site/words.js`. The screenshots show the demo games. `.nojekyll` makes GitHub serve the files as they are.
+
 ## Build and release
 
 `npm run build` and then `npm run package` build the Windows package in `release` without publishing anything. [releasing.md](releasing.md) explains how to publish an update.

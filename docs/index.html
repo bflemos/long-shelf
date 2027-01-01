@@ -1,0 +1,110 @@
+<!doctype html>
+<!-- The public page of Longshelf, served by GitHub Pages from this folder. No build step.
+     The English text is in the HTML. Translations are in site/words.js, by data-t key. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Longshelf: every game you own, on one shelf</title>
+<meta name="description" content="Brings your games from Steam, Epic, GOG, Humble and itch.io together in one place. Runs on your own Windows computer. Free for noncommercial use.">
+<link rel="canonical" href="https://bflemos.github.io/long-shelf/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Longshelf">
+<meta property="og:description" content="Every game you own, from every store, on one shelf.">
+<meta property="og:url" content="https://bflemos.github.io/long-shelf/">
+<meta property="og:image" content="https://bflemos.github.io/long-shelf/site/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="site/icon.svg">
+<link rel="preload" href="site/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+<div class="hero">
+  <header>
+    <a class="brand" href="./"><img src="site/icon.svg" width="34" height="34" alt="">Longshelf</a>
+    <nav>
+      <a href="https://github.com/bflemos/long-shelf">GitHub</a>
+      <select id="language" aria-label="Language" hidden><option value="en">English</option><option value="pt-BR">Português</option><option value="es">Español</option></select>
+    </nav>
+  </header>
+  <main class="main">
+    <div class="say">
+      <h1 data-t="title">Every game you own, from every store, on one shelf.</h1>
+      <p data-t="lead">Longshelf brings your Steam, Epic, GOG, Humble and itch.io libraries together on your own computer, where you can search, sort and tag them.</p>
+      <div class="cmd"><code>irm https://github.com/bflemos/long-shelf/releases/latest/download/install.ps1 | iex</code><button type="button" data-t="copy" hidden>Copy</button></div>
+      <p class="under" data-t="under">Paste it into PowerShell on Windows 10 or 11. <a href="#install">See the steps</a></p>
+    </div>
+    <div class="shot" id="shot"><noscript><img src="site/shelf-en.webp" width="1904" height="1190" alt="The Longshelf library, with game covers and filters"></noscript></div>
+  </main>
+  <div class="shelf"></div>
+</div>
+
+<section class="band">
+  <div class="in">
+    <div class="twice">
+      <div>
+        <h2 data-t="twiceTitle">Bought it twice? You see it once.</h2>
+        <p data-t="twice">The same game on two or three stores becomes one entry that lists every copy. When Longshelf is not sure, it shows you the possible duplicates and you decide.</p>
+      </div>
+      <figure><div id="copies"><noscript><img src="site/copies-en.webp" width="784" height="500" alt="List of copies: Steam, Epic and itch.io"></noscript></div><figcaption data-t="caption">Celeste, one of the demo games, owned on Steam, Epic and itch.io.</figcaption></figure>
+    </div>
+    <dl class="can">
+      <div><dt data-t="f1">Find anything</dt><dd data-t="f1d">Search by title or developer. Filter by store, tag or status, and save the filters you use most.</dd></div>
+      <div><dt data-t="f2">Pick one for me</dt><dd data-t="f2d">Cannot decide what to play? One button chooses a game from what is on screen.</dd></div>
+      <div><dt data-t="f3">Make it yours</dt><dd data-t="f3d">Mark games as playing or finished, add notes, tags and favorites, or change a cover.</dd></div>
+      <div><dt data-t="f4">More than games</dt><dd data-t="f4d">Books, software, audio and video from your Humble bundles get their own sections. Unused keys are marked.</dd></div>
+      <div><dt data-t="f5">Any other store</dt><dd data-t="f5d">Add games from Xbox, PlayStation, a disc or anywhere else, one at a time or from a CSV file.</dd></div>
+      <div><dt data-t="f6">Stays up to date</dt><dd data-t="f6d">New purchases appear with the daily sync. Covers and tags are filled in for you.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="band install" id="install">
+  <div class="in cols">
+    <div>
+      <h2 data-t="installTitle">Install it in about a minute</h2>
+      <p class="soft" data-t="installLead">For 64-bit Windows 10 and 11. You do not need to be an administrator.</p>
+    </div>
+    <div>
+      <ol>
+        <li data-t="s1">Open the Start menu, type <b>PowerShell</b> and open it.</li>
+        <li><span data-t="s2">Copy this line, paste it there and press Enter:</span>
+          <div class="cmd"><code>irm https://github.com/bflemos/long-shelf/releases/latest/download/install.ps1 | iex</code><button type="button" data-t="copy" hidden>Copy</button></div></li>
+        <li data-t="s3">Answer a few questions. Not sure? Press Enter to accept the suggestion.</li>
+        <li data-t="s4">Longshelf opens in your browser. Connect a store, or look around with demo games first.</li>
+      </ol>
+      <details><summary data-t="q1">What does that line do?</summary><p data-t="a1">It downloads the Longshelf installer from GitHub and runs it. The installer adds Longshelf to your user folder and creates the shortcuts you choose. Only run lines like this from places you trust. You can <a href="https://github.com/bflemos/long-shelf/blob/main/installer/install.ps1">read the installer</a> first.</p></details>
+      <details><summary data-t="q2">How do I remove it?</summary><p data-t="a2">Open Windows Settings &gt; Apps and uninstall Longshelf. Your library stays on your computer unless you choose to delete it.</p></details>
+      <details><summary data-t="q3">Is there a version for Mac or Linux?</summary><p data-t="a3">There is no installer yet. If you are used to a terminal, you can <a href="https://github.com/bflemos/long-shelf/blob/main/docs/development.md">run it from the source code</a>.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in cols">
+    <h2 data-t="privacyTitle">Your library stays with you</h2>
+    <dl class="facts">
+      <div><dt data-t="p1">It only looks</dt><dd data-t="p1d">Longshelf never buys, installs or changes anything in your stores.</dd></div>
+      <div><dt data-t="p2">No account, no tracking</dt><dd data-t="p2d">Your library, notes and logins are kept on your computer. Longshelf goes online to read your stores, look up covers and tags, and check for new versions.</dd></div>
+      <div><dt data-t="p3">It never sees your passwords</dt><dd data-t="p3d">You sign in on the store’s own page. Longshelf keeps the access the store gives, encrypted on your computer.</dd></div>
+      <div><dt data-t="p4">Good to know before you connect</dt><dd data-t="p4d">Steam and itch.io offer this kind of access to other apps. Epic, GOG and Humble do not: Longshelf reads your library the way their own app or website does. That can stop working, and it may go against their terms. Whether to connect them is your decision.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="in">
+    <nav>
+      <a href="https://github.com/bflemos/long-shelf#readme" data-t="guide">Guide</a>
+      <a href="https://github.com/bflemos/long-shelf/releases" data-t="versions">Versions</a>
+      <a href="https://github.com/bflemos/long-shelf/issues" data-t="help">Help and ideas</a>
+      <a href="https://github.com/bflemos/long-shelf/blob/main/LICENSE.md" data-t="license">License</a>
+    </nav>
+    <p data-t="legal">Free for personal and other noncommercial use. Longshelf is an independent project, not affiliated with or endorsed by any of these stores. Names, logos and game covers belong to their owners.</p>
+  </div>
+</footer>
+
+<script src="site/words.js"></script>
+<script src="site/page.js"></script>
+</body>
+</html>
