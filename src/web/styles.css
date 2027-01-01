@@ -35,11 +35,11 @@ a { color: var(--accent); }
 .warn { color: var(--warn); }
 
 button, input, select, textarea { font: inherit; color: inherit; }
-button, select, .platforms button {
+button, select, .platforms button, a.button {
   display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r);
   background: var(--panel); cursor: pointer; white-space: nowrap;
 }
-button:hover:not(:disabled) { background: var(--raise); }
+button:hover:not(:disabled), a.button:hover { background: var(--raise); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: color-mix(in oklab, var(--accent), var(--ink) 15%); }
@@ -146,6 +146,7 @@ li:hover > .pick, .pick:focus-within, .selecting .pick { opacity: 1; }
 .copies li { display: flex; align-items: flex-start; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
 .copies .mark-wrap { width: 92px; flex: none; }
 .copy-info { flex: 1; min-width: 0; } .copy-info small { overflow-wrap: anywhere; }
+.copy-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .copy-links .button { min-height: 30px; padding: 0 10px; font-size: 14px; color: inherit; text-decoration: none; }
 .copy-actions { display: flex; gap: 10px; align-items: center; } .copy-actions .link { min-height: 20px; font-size: 14px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; background: var(--raise); border-radius: var(--r); font-size: 14px; }

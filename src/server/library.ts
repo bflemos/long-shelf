@@ -5,6 +5,7 @@ import { t, tr } from '../shared/i18n.ts';
 import { canonicalTag, looseTitle, normalizeTitle } from '../shared/titles.ts';
 import type { Db } from './db.ts';
 import { COVER_KINDS } from './covers.ts';
+import { copyLinks } from './links.ts';
 import { saveMeta, steamLanguageOf } from './metadata.ts';
 import { catalog, connections, copies, customCovers, distinctTitles, games, gameTags } from './schema.ts';
 
@@ -218,7 +219,7 @@ export async function getLibrary(db: Db, userId: string, { original = false } = 
       playtimeMin: played.length ? played.reduce((a, b) => a + b, 0) : null, lastPlayedAt: iso(last),
       tags: [...tags.values()], removedTags: edits.filter((t) => t.mode === 'hide' && imported.has(t.name.toLowerCase())).map((t) => t.name),
       copies: own.map((c) => ({
-        id: c.id, platform: c.platform, account: account.get(c.connectionId)?.name ?? '', title: localCopy(c)?.title ?? c.title, storeUrl: c.storeUrl, playtimeMin: c.playtimeMin,
+        id: c.id, platform: c.platform, account: account.get(c.connectionId)?.name ?? '', title: localCopy(c)?.title ?? c.title, links: copyLinks(c), playtimeMin: c.playtimeMin,
         lastPlayedAt: iso(c.lastPlayedAt), acquiredAt: iso(c.acquiredAt), kind: c.kind, missingSince: iso(c.missingSince), manual: account.get(c.connectionId)?.kind === 'import',
       })),
     };

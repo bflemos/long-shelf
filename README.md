@@ -53,6 +53,7 @@ Your games appear as they are found. Covers and tags fill in afterwards, which c
 
 - **Find something:** press `/` and type a title or developer, or use the filters on the side.
 - **Cannot decide what to play?** Click **Pick one**.
+- **Go to the game:** open it and click **Open in store** or **Open in library**, which shows it in the store's own app, ready to install or play. Humble games have **Open bundle**, and Epic games have **Find in store**.
 - **Make it yours:** open a game to mark it as playing or finished, make it a favorite, write notes, add tags or change its cover.
 - **Change many at once:** tick several games to tag, move, hide or merge them.
 - **Keep your favorite filters:** click **Save these filters** to come back to them later.

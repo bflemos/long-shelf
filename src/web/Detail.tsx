@@ -1,11 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { language, t } from '../shared/i18n.ts';
-import { CATEGORIES, categoryLabel, platformLabel, STATUSES, statusLabel, type Category, type GameDto } from '../shared/types.ts';
+import { CATEGORIES, categoryLabel, platformLabel, STATUSES, statusLabel, type Category, type CopyLink, type GameDto, type Platform } from '../shared/types.ts';
 import { call, useAction, usePatchGames, useTagNames } from './api.ts';
 import { ago, playtime } from './filters.ts';
 import { CoverEditor } from './CoverEditor.tsx';
 import { Notes } from './Notes.tsx';
 import { Cover, Icon, Mark, errorText } from './ui.tsx';
+
+function CopyLinkButton({ link, platform }: { link: CopyLink; platform: Platform }) {
+  const store = platformLabel(platform);
+  const { label, hint } = {
+    store: () => ({ label: t('Open in store'), hint: t('Opens its page on the {store} site', { store }) }),
+    search: () => ({ label: t('Find in store'), hint: t('Searches for this title on the {store} site', { store }) }),
+    library: () => ({ label: t('Open in library'), hint: t('Opens its page in the {store} app, which must be installed', { store }) }),
+    bundle: () => ({ label: t('Open bundle'), hint: t('Opens this purchase in your library on the {store} site', { store }) }),
+  }[link.to]();
+  // An app address must not open a tab: it would stay behind, empty.
+  const tab = link.to === 'library' ? {} : { target: '_blank', rel: 'noreferrer' };
+  return <a className="button" href={link.url} {...tab} title={hint} aria-label={`${label}: ${store}`}>{label}{link.to !== 'library' && <Icon name="out" />}</a>;
+}
 
 export function Detail({ game, onClose, onOpen, onTag }: { game: GameDto; onClose: () => void; onOpen: (id: string) => void; onTag: (t: string) => void }) {
   const patch = usePatchGames();
@@ -77,9 +90,9 @@ export function Detail({ game, onClose, onOpen, onTag }: { game: GameDto; onClos
               {c.missingSince ? t('Gone from {store} since {date}', { store: platformLabel(c.platform), date: new Date(c.missingSince).toLocaleDateString(language()) }) : c.kind === 'key' ? t('Unused key') : c.kind === 'revealed' ? t('Revealed key') : c.playtimeMin !== null ? playtime(c.playtimeMin) : t('Owned')}
               {c.lastPlayedAt && t(', last played {when}', { when: ago(c.lastPlayedAt) })}
               {c.account && <small>{t(c.account)}{c.title !== game.title && t(' · listed as “{title}”', { title: c.title })}</small>}
+              {c.links.length > 0 && <span className="copy-links">{c.links.map((l) => <CopyLinkButton key={l.to} link={l} platform={c.platform} />)}</span>}
             </span>
             <span className="copy-actions">
-              {c.storeUrl && <a href={c.storeUrl} target="_blank" rel="noreferrer" aria-label={t('Open on {store}', { store: platformLabel(c.platform) })} title={t('Open on {store}', { store: platformLabel(c.platform) })}><Icon name="out" /></a>}
               {game.copies.length > 1 && <button className="link" title={t('Not the same game? Make this copy its own entry')} onClick={() => split.mutate(c.id)}>{t('Split off')}</button>}
               {(c.manual || c.missingSince) && <button className="link" onClick={() => remove.mutate(c.id)}>{t('Remove')}</button>}
             </span>
