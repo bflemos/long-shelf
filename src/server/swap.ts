@@ -81,6 +81,9 @@ try {
   if (!await starts(to)) throw new Error('The new version did not start.');
   const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Longshelf';
   if (spawnSync('reg.exe', ['query', key], { windowsHide: true }).status === 0) spawnSync('reg.exe', ['add', key, '/v', 'DisplayVersion', '/d', to, '/f'], { windowsHide: true });
+  // Only now: the old version has no launch.js, so its shortcuts must stay until there is no going back.
+  const shortcuts = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(app, 'fix-shortcuts.ps1')], { windowsHide: true, stdio: 'inherit', timeout: 60_000 });
+  if (shortcuts.status !== 0) log('the shortcuts were not checked');
   try { rmSync(old, { recursive: true, force: true }); } catch { /* the app removes it later */ }
   finish(true);
 } catch (e) {
