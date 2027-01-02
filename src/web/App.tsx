@@ -6,6 +6,7 @@ import { cleared, counts, filterGames, fromQuery, isNarrowed, SORTS, sortGames, 
 import { Sidebar } from './Sidebar.tsx';
 import { Shelf } from './Shelf.tsx';
 import { Detail } from './Detail.tsx';
+import { Resizer } from './Resizer.tsx';
 import { ConnectPlatform, LoginBar, Sources } from './Sources.tsx';
 import { Settings } from './Settings.tsx';
 import { UpdateBar } from './Updates.tsx';
@@ -144,6 +145,7 @@ export function App() {
         )}
       </main>
 
+      {open && <Resizer />}
       {open && <Detail key={open.id} game={open} onClose={close} onOpen={setOpenId} onTag={(tag) => update({ tags: [...new Set([...filters.tags, tag])] })} />}
       <p className="sr" role="status">{busy ? t('Syncing.') : ''}</p>
       <div className="notices" role="alert">{notices.map((n) => <div key={n.id}>{n.text}{n.retry && <button onClick={() => { dismiss(n.id); n.retry!(); }}>{t('Try again')}</button>}<button className="icon" aria-label={t('Dismiss')} onClick={() => dismiss(n.id)}><Icon name="x" /></button></div>)}</div>

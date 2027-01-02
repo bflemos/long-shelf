@@ -85,6 +85,8 @@ export const copies = pgTable('copies', {
   kind: text('kind').$type<'owned' | 'key' | 'revealed'>().notNull().default('owned'),
   category: text('category').$type<Category>().notNull().default('game'),
   storeUrl: text('store_url'),
+  /** The name of the Humble purchase it came in. */
+  bundle: text('bundle'),
   playtimeMin: integer('playtime_min'),
   lastPlayedAt: ts('last_played_at'),
   acquiredAt: ts('acquired_at'),

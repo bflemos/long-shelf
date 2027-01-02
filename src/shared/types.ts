@@ -48,6 +48,8 @@ export interface CopyDto {
   platform: Platform;
   account: string;
   title: string;
+  /** The name of the Humble purchase it came in. */
+  bundle: string | null;
   links: CopyLink[];
   playtimeMin: number | null;
   lastPlayedAt: string | null;

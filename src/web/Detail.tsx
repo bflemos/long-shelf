@@ -5,6 +5,7 @@ import { call, useAction, usePatchGames, useTagNames } from './api.ts';
 import { ago, playtime } from './filters.ts';
 import { CoverEditor } from './CoverEditor.tsx';
 import { Notes } from './Notes.tsx';
+import { Section } from './Section.tsx';
 import { Cover, Icon, Mark, errorText } from './ui.tsx';
 
 function CopyLinkButton({ link, platform }: { link: CopyLink; platform: Platform }) {
@@ -48,9 +49,12 @@ export function Detail({ game, onClose, onOpen, onTag }: { game: GameDto; onClos
     <aside className="detail" aria-label={game.title} tabIndex={-1} ref={panel}>
       <button className="icon close" aria-label={t('Close')} onClick={onClose}><Icon name="x" /></button>
       <div className="detail-head">
-        <Cover game={game} />
+        <div className="cover-box">
+          <Cover game={game} />
+          <button className="icon" aria-label={t('Change cover')} title={t('Change cover')} aria-expanded={cover} onClick={() => setCover(!cover)}><Icon name="image" /></button>
+        </div>
         <div>
-          {title === null ? <h2>{game.title}</h2> : (
+          {title === null ? <div className="title-row"><h2>{game.title}</h2><button className="icon" aria-label={t('Rename')} title={t('Rename')} onClick={() => setTitle(game.title)}><Icon name="pencil" /></button></div> : (
             <form className="stack rename" onSubmit={(e) => { e.preventDefault(); if (title.trim()) set({ title: title.trim() }); setTitle(null); }}>
               <input autoFocus aria-label={t('Title')} maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setTitle(null); } }} />
               <button disabled={!title.trim()}>{t('Save title')}</button>
@@ -58,10 +62,8 @@ export function Detail({ game, onClose, onOpen, onTag }: { game: GameDto; onClos
           )}
           <p className="sub">{[game.developer, game.year].filter(Boolean).join(', ')}</p>
           <div className="row">
-            <button aria-pressed={game.favorite} className="toggle" onClick={() => set({ favorite: !game.favorite })}><Icon name="heart" fill={game.favorite} />{t('Favorite')}</button>
-            <button aria-pressed={game.hidden} className="toggle" onClick={() => set({ hidden: !game.hidden })}>{game.hidden ? t('Unhide') : t('Hide')}</button>
-            {title === null && <button className="link" onClick={() => setTitle(game.title)}>{t('Rename')}</button>}
-            {!cover && <button className="link" onClick={() => setCover(true)}>{t('Change cover')}</button>}
+            <button aria-pressed={game.favorite} className="toggle square" aria-label={t('Favorite')} title={t('Favorite')} onClick={() => set({ favorite: !game.favorite })}><Icon name="heart" fill={game.favorite} /></button>
+            <button aria-pressed={game.hidden} className="toggle square" aria-label={t('Hide')} title={game.hidden ? t('Unhide') : t('Hide')} onClick={() => set({ hidden: !game.hidden })}><Icon name={game.hidden ? 'eyeOff' : 'eye'} /></button>
           </div>
         </div>
       </div>
@@ -70,15 +72,14 @@ export function Detail({ game, onClose, onOpen, onTag }: { game: GameDto; onClos
       {game.summary && <p className="summary">{game.summary}</p>}
 
       <h3 id="status-h">{t('Status')}</h3>
-      <div className="seg text" role="group" aria-labelledby="status-h">{STATUSES.map((s) => <button key={s} aria-pressed={game.status === s} onClick={() => set({ status: s })}>{statusLabel(s, game.category)}</button>)}</div>
+      <div className="seg text" role="group" aria-labelledby="status-h">{STATUSES.map((s) => <button key={s} aria-pressed={game.status === s} title={statusLabel(s, game.category)} onClick={() => set({ status: s })}><span>{statusLabel(s, game.category)}</span></button>)}</div>
 
-      <h3>{t('Your tags')}</h3>
-      <ul className="chips">
+      <Section name="mine" title={t('Your tags')} count={mine.length}><ul className="chips">
         {mine.map(chip)}
         <li><form className="inline" onSubmit={(e) => { e.preventDefault(); if (tag.trim()) { set({ addTags: tag.split(',').map((x) => stored(x.trim())).filter(Boolean) }); setTag(''); } }}><input aria-label={t('Add a tag')} placeholder={t('Add a tag')} maxLength={60} value={tag} onChange={(e) => setTag(e.target.value)} /></form></li>
-      </ul>
-      {imported.length > 0 && <><h3>{t('Tags from {sources}', { sources: new Intl.ListFormat(language()).format(new Set(imported.map((x) => t(x.from)))) })}</h3><ul className="chips">{imported.map(chip)}</ul></>}
-      {features.length > 0 && <><h3>{t('Features')}</h3><ul className="chips">{features.map(chip)}</ul></>}
+      </ul></Section>
+      {imported.length > 0 && <Section name="imported" title={t('Tags from {sources}', { sources: new Intl.ListFormat(language()).format(new Set(imported.map((x) => t(x.from)))) })} count={imported.length}><ul className="chips">{imported.map(chip)}</ul></Section>}
+      {features.length > 0 && <Section name="features" title={t('Features')} count={features.length}><ul className="chips">{features.map(chip)}</ul></Section>}
       {game.removedTags.length > 0 && <p className="hint">{t('You removed {tags}.', { tags: game.removedTags.map(shown).join(', ') })} <button className="link" onClick={() => set({ restoreTags: game.removedTags })}>{t('Put back')}</button></p>}
 
       <h3>{t('In your library')}</h3>
@@ -89,6 +90,7 @@ export function Detail({ game, onClose, onOpen, onTag }: { game: GameDto; onClos
             <span className="copy-info">
               {c.missingSince ? t('Gone from {store} since {date}', { store: platformLabel(c.platform), date: new Date(c.missingSince).toLocaleDateString(language()) }) : c.kind === 'key' ? t('Unused key') : c.kind === 'revealed' ? t('Revealed key') : c.playtimeMin !== null ? playtime(c.playtimeMin) : t('Owned')}
               {c.lastPlayedAt && t(', last played {when}', { when: ago(c.lastPlayedAt) })}
+              {c.bundle && <small>{c.bundle}</small>}
               {c.account && <small>{t(c.account)}{c.title !== game.title && t(' · listed as “{title}”', { title: c.title })}</small>}
               {c.links.length > 0 && <span className="copy-links">{c.links.map((l) => <CopyLinkButton key={l.to} link={l} platform={c.platform} />)}</span>}
             </span>

@@ -195,10 +195,11 @@ function listOf(v: unknown, what: string): any[] {
 }
 
 export function itemsFromBundle(bundle: any, purchase: Purchase, includeRevealed: boolean): LibraryItem[] {
-  const topic = bundleTopic(purchase.title || String(bundle?.title ?? ''));
+  const name = purchase.title || String(bundle?.title ?? '');
+  const topic = bundleTopic(name);
   const items: LibraryItem[] = [];
   const acquiredAt = date(bundle?.choiceDate) ?? date(bundle?.releaseDate);
-  const storeUrl = BASE + purchase.path;
+  const from = { acquiredAt, storeUrl: BASE + purchase.path, bundle: name || undefined };
   for (const d of listOf(bundle?.entitlements?.downloads, tr('downloads'))) {
     // Almost every purchase has a "No Content" entry without files.
     if (d?.type !== 'download_drm_free' || !d.title) continue;
@@ -207,7 +208,7 @@ export function itemsFromBundle(bundle: any, purchase: Purchase, includeRevealed
     // Files decide first: soundtracks come with games, and books with software.
     const category: Category | undefined = files.some((f) => APP_FILES.includes(f)) ? (topic && 'software')
       : files.includes('ebook') ? 'book' : files.includes('audio') ? 'audio' : files.some((f) => f === 'video' || f === 'comedy') ? 'video' : topic ?? 'other';
-    items.push({ externalId: `dl:${d.id ?? normalizeTitle(d.title)}`, title: d.title, category, acquiredAt, storeUrl });
+    items.push({ externalId: `dl:${d.id ?? normalizeTitle(d.title)}`, title: d.title, category, ...from });
   }
   for (const k of listOf(bundle?.entitlements?.keys, tr('keys'))) {
     if (!k?.title) continue;
@@ -218,10 +219,27 @@ export function itemsFromBundle(bundle: any, purchase: Purchase, includeRevealed
     const externalId = `key:${purchase.id}:${normalizeTitle(k.title)}`;
     if (revealed && !includeRevealed && !topic) continue;
     items.push({
-      externalId, title, kind: revealed ? 'revealed' : 'key', category: topic, acquiredAt, storeUrl,
+      externalId, title, kind: revealed ? 'revealed' : 'key', category: topic, ...from,
     });
   }
   return items;
+}
+
+/**
+ * A download has one id, in however many bundles it was bought. The oldest bundle keeps that id, and the
+ * others add their own, so that every bundle counts as a copy and the order of reading does not matter.
+ */
+export function joinBundles(read: { id: string; items: LibraryItem[] }[]): LibraryItem[] {
+  const age = (b: { items: LibraryItem[] }) => b.items[0]?.acquiredAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  const byId = new Map<string, LibraryItem>();
+  for (const { id, items } of [...read].sort((a, b) => age(a) - age(b) || (a.id < b.id ? -1 : 1))) {
+    for (const x of items) {
+      const first = byId.get(x.externalId);
+      if (!first) byId.set(x.externalId, x);
+      else if (first.storeUrl !== x.storeUrl) byId.set(`${x.externalId}@${id}`, { ...x, externalId: `${x.externalId}@${id}`, sameAs: x.externalId });
+    }
+  }
+  return [...byId.values()];
 }
 
 export const humble: Connector = {
@@ -259,13 +277,13 @@ export const humble: Connector = {
     const list = await purchases(http, cookie);
     let done = 0;
     const failed = new Map<string, string[]>();
-    const byId = new Map<string, LibraryItem>();
+    const read: { id: string; items: LibraryItem[] }[] = [];
     await pool(list, 3, async (b) => {
       try {
         const payload = await page(http, b.path, cookie, false);
         const item = readPurchase(parseFlight(payload));
         if (!item) throw new UpstreamError(describeEmpty(payload));
-        for (const x of itemsFromBundle(item, b, includeRevealed)) if (!byId.has(x.externalId)) byId.set(x.externalId, x);
+        read.push({ id: b.id, items: itemsFromBundle(item, b, includeRevealed) });
       } catch (e) {
         if (e instanceof AuthError || e instanceof CancelledError) throw e;
         const reason = (e instanceof Error ? e.message : String(e)).replace(/\.$/, '');
@@ -276,7 +294,7 @@ export const humble: Connector = {
     const count = [...failed.values()].flat().length;
     if (list.length && count === list.length) throw new UpstreamError(t('Could not read any bundle. Reason: {reason}.', { reason: [...failed.keys()].slice(0, 3).join('; ') }));
     return {
-      items: [...byId.values()], complete: count === 0,
+      items: joinBundles(read), complete: count === 0,
       warnings: [...failed].map(([reason, titles]) => plural(list.length, 'Could not read {failed} of {n} bundle. Reason: {reason}. Bundles: {titles}', 'Could not read {failed} of {n} bundles. Reason: {reason}. Bundles: {titles}', { failed: titles.length, reason, titles: `${titles.slice(0, 5).join(', ')}${titles.length > 5 ? '…' : ''}` })),
     };
   },

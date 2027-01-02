@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { GameDto, Platform } from '../src/shared/types.ts';
 import { looseTitle, normalizeTitle, stripKeySuffix } from '../src/shared/titles.ts';
-import { cleared, isNarrowed, counts, emptyFilters, filterGames, fromQuery, possibleDuplicates, sortGames, toQuery } from '../src/web/filters.ts';
+import { cleared, isNarrowed, counts, emptyFilters, filterGames, fromQuery, humbleBundles, possibleDuplicates, sortGames, toQuery } from '../src/web/filters.ts';
 
 const g = (title: string, platforms: Platform[], tags: string[] = [], more: Partial<GameDto> = {}): GameDto => ({
   id: title, title, category: 'game', statusChosen: false, coverChosen: false, cover: null, year: null, developer: null, summary: null, status: 'unplayed', favorite: false, hidden: false, notes: '', addedAt: '2024-01-01', playtimeMin: null, lastPlayedAt: null,
   tags: tags.map((name) => ({ name, kind: 'tag', from: 'Steam' })), removedTags: [],
-  copies: platforms.map((platform, i) => ({ id: `${title}${i}`, platform, account: '', title, links: [], playtimeMin: null, lastPlayedAt: null, acquiredAt: null, kind: 'owned', missingSince: null, manual: false })), ...more,
+  copies: platforms.map((platform, i) => ({ id: `${title}${i}`, platform, account: '', title, bundle: null, links: [], playtimeMin: null, lastPlayedAt: null, acquiredAt: null, kind: 'owned', missingSince: null, manual: false })), ...more,
 });
 const games = [g('The Witness', ['steam'], ['Puzzle']), g('Hades', ['steam', 'epic'], ['Action', 'Roguelike']), g('Celeste', ['epic'], ['Action', 'Puzzle']), g('Secret', ['gog'], ['Puzzle'], { hidden: true })];
 const f = (x: object) => filterGames(games, { ...emptyFilters, ...x }).map((y) => y.title);
@@ -33,6 +33,16 @@ describe('filters', () => {
     expect(f({ only: 'hidden' })).toEqual(['Secret']);
     expect(counts(games, emptyFilters).special.get('hidden')).toBe(1);
     expect(counts(games, emptyFilters).special.get('multi')).toBe(1);
+  });
+  it('counts each Humble bundle as a copy, and a game and its key from one bundle once', () => {
+    const copy = (bundle: string | null, more = {}) => ({ ...g('x', ['humble']).copies[0]!, bundle, ...more });
+    const url = (u: string) => ({ links: [{ to: 'bundle' as const, url: u }] });
+    const multi = (...copies: GameDto['copies']) => filterGames([g('x', [], [], { copies })], { ...emptyFilters, only: 'multi' }).length;
+    expect(multi(copy('A', url('/a')), copy('B', url('/b')))).toBe(1);
+    expect(multi(copy('A', url('/a')), copy('A', { ...url('/a'), kind: 'key' }))).toBe(0);
+    expect(multi(copy('A', url('/a')), copy('B', { ...url('/b'), missingSince: '2024-01-01' }))).toBe(0);
+    expect(humbleBundles([copy('A', url('/a')), copy('B', url('/b')), copy(null)]).map((b) => b.name)).toEqual(['A', 'B']);
+    expect(humbleBundles([copy(null)])).toHaveLength(1);
   });
   it('sorts without the article, unknown values last', () => {
     expect(sortGames(games, 'title').map((x) => x.title)).toEqual(['Celeste', 'Hades', 'Secret', 'The Witness']);

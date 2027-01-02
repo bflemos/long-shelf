@@ -26,6 +26,10 @@ export interface LibraryItem {
   /** For imports and Humble keys: the platform this copy lives on, when it is not the connector's. */
   platform?: Platform;
   storeUrl?: string;
+  /** The name of the Humble purchase it came in. */
+  bundle?: string;
+  /** The externalId of an earlier item in the same list that is the same thing, bought again. */
+  sameAs?: string;
   playtimeMin?: number;
   lastPlayedAt?: Date;
   acquiredAt?: Date;

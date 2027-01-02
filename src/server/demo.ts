@@ -7,6 +7,8 @@ const S = (id: number, title: string, hours = 0, daysAgo?: number): LibraryItem 
   lastPlayedAt: daysAgo === undefined ? undefined : new Date(Date.now() - daysAgo * 86_400_000),
 });
 const T = (title: string, kind: 'owned' | 'key' = 'owned', category: Category = 'game'): LibraryItem => ({ externalId: `${category}:${title.toLowerCase()}`, title, kind, category });
+/** The same title in several Humble bundles. */
+const B = (title: string, ...bundles: string[]): LibraryItem[] => bundles.map((bundle) => ({ ...T(title), externalId: `game:${title.toLowerCase()}@${bundle}`, bundle }));
 
 export const demoLibraries: { platform: Platform; items: LibraryItem[] }[] = [
   { platform: 'steam', items: [
@@ -21,7 +23,7 @@ export const demoLibraries: { platform: Platform; items: LibraryItem[] }[] = [
     { externalId: '1207664643', title: 'The Witcher 3: Wild Hunt', storeUrl: 'https://www.gog.com/en/game/the_witcher_3_wild_hunt_game' },
     { externalId: '1207658924', title: 'Unreal Tournament' }, { externalId: '1423049311', title: 'Cyberpunk 2077' },
   ] },
-  { platform: 'humble', items: [T('FTL: Faster Than Light'), T('Into the Breach'), T('Psychonauts'), T('Grim Fandango Remastered', 'key'), T('XCOM 2', 'key'), T('Slay the Spire', 'key'),
+  { platform: 'humble', items: [...B('FTL: Faster Than Light', 'Humble Indie Bundle', 'Humble Strategy Bundle'), T('Into the Breach'), ...B('Psychonauts', 'Humble Indie Bundle', 'Humble Classics Bundle', 'Humble Weekly Bundle'), T('Grim Fandango Remastered', 'key'), T('XCOM 2', 'key'), T('Slay the Spire', 'key'),
     T('RPG Maker MV', 'key', 'software'), T('The Linux Command Line', 'owned', 'book'), T('Automate the Boring Stuff with Python', 'owned', 'book'), T('FTL: Faster Than Light Soundtrack', 'owned', 'audio')] },
   { platform: 'itch', items: [T('A Short Hike'), T('Baba Is You'), T('Celeste'), T('Minit')] },
 ];

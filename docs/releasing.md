@@ -10,7 +10,10 @@ npm version patch
 ```powershell
 git push --atomic origin main vX.Y.Z
 ```
-> wait for the Release build on GitHub to turn green
+> wait for the Release build on GitHub to turn green. Watch with below command
+```powershell
+gh run watch (gh run list --workflow release.yml --branch vX.Y.Z --limit 1 --json databaseId -q '.[0].databaseId') --exit-status
+```
 ```powershell
 npm run release -- vX.Y.Z
 ```
