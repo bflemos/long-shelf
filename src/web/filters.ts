@@ -1,5 +1,5 @@
 import { language, num, t, tr } from '../shared/i18n.ts';
-import { CATEGORIES, PLATFORMS, STATUSES, kindOfTitle, type Category, type GameDto, type Platform, type Status } from '../shared/types.ts';
+import { CATEGORIES, PLATFORMS, STATUSES, kindOfTitle, type Category, type CopyDto, type GameDto, type Platform, type Status } from '../shared/types.ts';
 import { looseTitle, normalizeTitle, sortTitle } from '../shared/titles.ts';
 
 export const SORTS = { title: tr('Title'), played: tr('Last played'), playtime: tr('Time played'), added: tr('Recently added'), year: tr('Release year') } as const;
@@ -46,10 +46,24 @@ export function fromQuery(query: string): Filters {
   };
 }
 
+/** The Humble purchases among these copies. A game and its key from one purchase count once. */
+export function humbleBundles(copies: CopyDto[]): { key: string; name: string | null; missing: boolean }[] {
+  const found = new Map<string, { key: string; name: string | null; missing: boolean }>();
+  for (const c of copies) {
+    if (c.platform !== 'humble') continue;
+    const key = c.links.find((l) => l.to === 'bundle')?.url ?? c.bundle ?? '';
+    const old = found.get(key);
+    found.set(key, { key, name: old?.name ?? c.bundle, missing: (old?.missing ?? true) && !!c.missingSince });
+  }
+  // Added by hand or from a file, so its purchase is unknown: it may be one of the others.
+  if (found.size > 1) found.delete('');
+  return [...found.values()];
+}
+
 const active = (g: GameDto) => g.copies.filter((c) => !c.missingSince);
 const special: Record<Special, (g: GameDto) => boolean> = {
   favorites: (g) => g.favorite,
-  multi: (g) => new Set(active(g).map((c) => c.platform)).size > 1,
+  multi: (g) => new Set(active(g).map((c) => c.platform)).size > 1 || humbleBundles(active(g)).length > 1,
   keys: (g) => active(g).some((c) => c.kind === 'key'),
   untagged: (g) => g.tags.length === 0,
   missing: (g) => g.copies.length > 0 && active(g).length === 0,

@@ -85,6 +85,7 @@ export async function applyLibrary(db: Db, conn: { id: string; userId: string; p
     const newGames: (typeof games.$inferInsert)[] = [];
     const newCopies: (typeof copies.$inferInsert)[] = [];
     const updates: { id: string; item: LibraryItem }[] = [];
+    const placed = new Map<string, string>();
 
     for (const item of items) {
       const old = mine.get(item.externalId);
@@ -94,6 +95,7 @@ export async function applyLibrary(db: Db, conn: { id: string; userId: string; p
       const norm = normalizeTitle(item.title);
       const slot = kindOfTitle(category) + norm;
       let gameId = strict ? byStoreId.get(`${platform}:${item.externalId}`) : undefined;
+      if (!gameId && item.sameAs) gameId = mine.get(item.sameAs)?.gameId ?? placed.get(item.sameAs);
       if (!gameId) {
         const slots = byTitle.get(slot) ?? [];
         const taken = new Set(strict ? slots.filter((s) => s.strict && s.platform === platform).map((s) => s.gameId) : []);
@@ -103,10 +105,11 @@ export async function applyLibrary(db: Db, conn: { id: string; userId: string; p
         gameId = crypto.randomUUID();
         newGames.push({ id: gameId, userId: conn.userId, title: plain(item.title) });
       }
+      placed.set(item.externalId, gameId);
       remember(slot, { gameId, platform, externalId: item.externalId, strict });
       newCopies.push({
         userId: conn.userId, gameId, connectionId: conn.id, platform, externalId: item.externalId, title: item.title, normTitle: norm,
-        kind: item.kind ?? 'owned', category, storeUrl: item.storeUrl, playtimeMin: item.playtimeMin, lastPlayedAt: item.lastPlayedAt, acquiredAt: item.acquiredAt,
+        kind: item.kind ?? 'owned', category, storeUrl: item.storeUrl, bundle: item.bundle, playtimeMin: item.playtimeMin, lastPlayedAt: item.lastPlayedAt, acquiredAt: item.acquiredAt,
         ...catalogKey(platform, item.externalId, item.title, conn.kind === 'account' || (conn.kind === 'demo' && (platform === 'steam' || platform === 'gog')), category),
       });
     }
@@ -114,11 +117,11 @@ export async function applyLibrary(db: Db, conn: { id: string; userId: string; p
     for (const c of chunks(newGames)) await tx.insert(games).values(c);
     for (const c of chunks(newCopies)) await tx.insert(copies).values(c);
     for (const c of chunks(updates)) {
-      const rows = c.map(({ id, item }) => sql`(${id}, ${item.title}, ${item.storeUrl ?? null}, ${item.playtimeMin ?? null}::int, ${item.kind ?? 'owned'}, ${item.category ?? null}::text, ${item.lastPlayedAt?.toISOString() ?? null}::timestamptz)`);
-      await tx.execute(sql`update copies set title = v.title, store_url = coalesce(v.url, copies.store_url), playtime_min = coalesce(v.play, copies.playtime_min),
+      const rows = c.map(({ id, item }) => sql`(${id}, ${item.title}, ${item.storeUrl ?? null}, ${item.bundle ?? null}, ${item.playtimeMin ?? null}::int, ${item.kind ?? 'owned'}, ${item.category ?? null}::text, ${item.lastPlayedAt?.toISOString() ?? null}::timestamptz)`);
+      await tx.execute(sql`update copies set title = v.title, store_url = coalesce(v.url, copies.store_url), bundle = coalesce(v.bundle, copies.bundle), playtime_min = coalesce(v.play, copies.playtime_min),
         last_played_at = coalesce(v.last, copies.last_played_at), kind = v.kind, missing_since = null, category = coalesce(v.category, copies.category),
         catalog_source = case when v.category in ('book', 'audio', 'video', 'other') then 'item' when v.category is not null and copies.catalog_source = 'item' then 'title' else copies.catalog_source end
-        from (values ${sql.join(rows, sql`, `)}) as v(id, title, url, play, kind, category, last) where copies.id = v.id`);
+        from (values ${sql.join(rows, sql`, `)}) as v(id, title, url, bundle, play, kind, category, last) where copies.id = v.id`);
     }
     if (markMissing) for (const c of chunks(gone)) await tx.update(copies).set({ missingSince: new Date() }).where(inArray(copies.id, c.map((x) => x.id)));
     return { added: newCopies.length, missing: markMissing ? gone.length : 0, warnings, doubtful };
@@ -219,7 +222,7 @@ export async function getLibrary(db: Db, userId: string, { original = false } = 
       playtimeMin: played.length ? played.reduce((a, b) => a + b, 0) : null, lastPlayedAt: iso(last),
       tags: [...tags.values()], removedTags: edits.filter((t) => t.mode === 'hide' && imported.has(t.name.toLowerCase())).map((t) => t.name),
       copies: own.map((c) => ({
-        id: c.id, platform: c.platform, account: account.get(c.connectionId)?.name ?? '', title: localCopy(c)?.title ?? c.title, links: copyLinks(c), playtimeMin: c.playtimeMin,
+        id: c.id, platform: c.platform, account: account.get(c.connectionId)?.name ?? '', title: localCopy(c)?.title ?? c.title, bundle: c.bundle, links: copyLinks(c), playtimeMin: c.playtimeMin,
         lastPlayedAt: iso(c.lastPlayedAt), acquiredAt: iso(c.acquiredAt), kind: c.kind, missingSince: iso(c.missingSince), manual: account.get(c.connectionId)?.kind === 'import',
       })),
     };

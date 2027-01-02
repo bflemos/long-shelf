@@ -166,6 +166,15 @@ describe('humble', () => {
     expect(r.items.map((i) => i.title)).toEqual(['Picked']);
     expect(r.complete).toBe(true);
   });
+  it('lists a download once per bundle, whatever the order of reading', async () => {
+    const page = (choiceDate: string) => ({ userLibraryItem: { choiceDate, entitlements: { downloads: [file('Game', 'windows'), file('Game', 'windows')], keys: [] } } });
+    const pages = { '/home/library/new': page('2024-01-01T00:00:00Z'), '/home/library/old': page('2020-01-01T00:00:00Z') };
+    for (const ids of [['new', 'old'], ['old', 'new']]) {
+      const { http } = site(ids.map((id) => ({ id, title: `Bundle ${id}` })), pages);
+      const r = await humble.fetchLibrary({ cookie: 'ory_session_x=1', includeRevealed: false }, context(http).ctx);
+      expect(r.items.map((i) => [i.externalId, i.bundle, i.sameAs])).toEqual([['dl:Game', 'Bundle old', undefined], ['dl:Game@new', 'Bundle new', 'dl:Game']]);
+    }
+  });
   it('reads missing values and references through page elements, and reports lists it cannot read', async () => {
     const list = ['a', 'b', 'c'].map((id) => ({ id, title: id.toUpperCase() }));
     const entry = (title: string, downloads: unknown) => ({ type: 'download_drm_free', id: title, title, downloads });

@@ -104,6 +104,20 @@ describe('sync', () => {
     const g = await lib();
     expect(g.map((x) => x.copies.length).sort()).toEqual([1, 2]);
   });
+  it('adds another Humble bundle to the game that has the first, and a split survives the next sync', async () => {
+    const first = item('dl:g', 'FTL', { storeUrl: 'https://h/1' });
+    const both = [{ ...first, bundle: 'One' }, item('dl:g@2', 'FTL', { storeUrl: 'https://h/2', bundle: 'Two', sameAs: 'dl:g' })];
+    const id = await load('humble', [first]); // read before bundles had names
+    await updateGames(db, U, [(await lib())[0]!.id], { category: 'other' });
+    libraries.humble = both;
+    await sync.start(U, id); await sync.wait(id);
+    const [game, ...rest] = await lib();
+    expect(rest).toEqual([]);
+    expect(game!.copies.map((c) => c.bundle).sort()).toEqual(['One', 'Two']);
+    await splitCopy(db, U, game!.copies.find((c) => c.bundle === 'Two')!.id);
+    await sync.start(U, id); await sync.wait(id);
+    expect((await lib()).map((g) => g.copies.map((c) => c.bundle)).sort()).toEqual([['One'], ['Two']]);
+  });
   it('keeps user edits, merges and splits on the next sync', async () => {
     const id = await load('steam', [item('1', 'Hades'), item('2', 'Hades Deluxe')]);
     let [a, b] = await lib();
